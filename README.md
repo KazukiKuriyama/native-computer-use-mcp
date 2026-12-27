@@ -50,7 +50,7 @@ Use `py -3.12 Scripts/setup.py` on Windows, and optionally pass `--register-agy`
 
 ```mermaid
 flowchart LR
-    Client["AI Agent Client\nAntigravity / VS Code\nCline / OpenCode"]
+    Client["Any Local stdio MCP Client\nClaude / Codex / Antigravity\nVS Code / Cline / OpenCode / etc."]
     Server["full_server.py\nUnified MCP Server\n(local stdio, no HTTP)"]
 
     Desk["Whole-Desktop (6 tools)\nmacOS: Swift (SCK / CGEvent)\nWindows: Win32 / mss\nLinux: X11 / Wayland"]
