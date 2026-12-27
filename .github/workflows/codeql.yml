@@ -1,0 +1,41 @@
+name: CodeQL
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '17 2 * * 1'
+permissions:
+  contents: read
+  security-events: write
+  actions: read
+jobs:
+  analyze:
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [swift, python, actions]
+    runs-on: ${{ matrix.language == 'swift' && 'macos-15-intel' || 'ubuntu-24.04' }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: matrix.language == 'swift'
+        run: |
+          if [ -d /Applications/Xcode_16.4.app ]; then
+            sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
+          fi
+          swift --version
+          echo "SWIFTC=$(xcrun --find swiftc)" >> "$GITHUB_ENV"
+          echo "SDKROOT=$(xcrun --show-sdk-path)" >> "$GITHUB_ENV"
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          languages: ${{ matrix.language }}
+      - if: matrix.language == 'swift'
+        name: Compile the macOS server for analysis
+        run: '"$SWIFTC" -v -sdk "$SDKROOT" -target x86_64-apple-macosx14.0 -emit-object Sources/main.swift -o "$RUNNER_TEMP/main.o"'
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          category: /language:${{ matrix.language }}

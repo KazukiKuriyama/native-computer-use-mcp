@@ -1,0 +1,90 @@
+name: Test
+on:
+  push:
+    branches: [main]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make test
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements-full.txt
+      - run: python Tests/full_server.py
+      - run: python Tests/degraded.py
+      - run: python Tests/recording.py
+      - run: python Tests/accessibility.py
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - run: python Tests/smoke.py python Sources/desktop.py
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xdotool wmctrl openbox python3-gi python3-venv gir1.2-atspi-2.0 at-spi2-core gir1.2-gtk-3.0 gir1.2-gstreamer-1.0 gstreamer1.0-pipewire python3-pil dbus-daemon
+          /usr/bin/python3 -m venv --system-site-packages .venv
+          .venv/bin/python -m pip install -r requirements-full.txt -r requirements.txt
+          dbus-run-session -- /usr/bin/python3 Tests/portal.py
+          dbus-run-session -- xvfb-run -a sh -c '.venv/bin/python Tests/full_server.py'
+          dbus-run-session -- xvfb-run -a .venv/bin/python Tests/atspi_gui.py
+          .venv/bin/python Tests/degraded.py
+          .venv/bin/python Tests/recording.py
+          .venv/bin/python Tests/accessibility.py
+          xvfb-run -a sh -c 'openbox & sleep 1; python Tests/gui.py'
+      - if: runner.os == 'Windows'
+        run: |
+          python -m pip install -r requirements-full.txt
+          python Tests/full_server.py
+          python Tests/degraded.py
+          python Tests/recording.py
+          python Tests/accessibility.py
+          python Tests/gui.py
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
+    needs: [smoke, desktop]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency: release-${{ github.ref }}
+    steps:
+      - name: Publish the tested tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          repo="$GITHUB_REPOSITORY"
+          test "$(gh api "repos/$repo/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"
+          status=$(gh api "repos/$repo/compare/$GITHUB_SHA...main" --jq .status)
+          [[ "$status" == identical || "$status" == ahead ]]
+          if gh release view "$TAG" --repo "$repo" >/dev/null 2>&1; then
+            echo "Release already exists."
+            exit 0
+          fi
+          gh release create "$TAG" --repo "$repo" --verify-tag \
+            --title "Desktop Control MCP $TAG" --generate-notes \
+            --notes "Source release for macOS, Windows and Linux. [Installation](https://github.com/$repo/blob/$TAG/README.md#install) · [日本語](https://github.com/$repo/blob/$TAG/README.ja.md) · [Client examples](https://github.com/$repo/blob/$TAG/CLIENTS.md)"
