@@ -11,35 +11,20 @@ No separate network service or API key is required by this server.
 ## Architecture
 
 ```mermaid
-flowchart TB
-    Client["AI Agent Harness / MCP Client\n(Antigravity, OpenCode, VS Code, Cline)"]
-    Server["Unified MCP Server\nSources/full_server.py (local stdio)"]
-    Status["Health & Degraded Status\ndesktop_backend_status (1 tool)"]
+flowchart LR
+    Client["AI Agent Client\nAntigravity / VS Code\nCline / OpenCode"]
+    Server["full_server.py\nUnified MCP Server\n(local stdio, no HTTP)"]
 
-    subgraph DesktopBackend["Whole-Desktop Backend (6 tools)"]
-        MacDesk["macOS: Sources/main.swift\n(ScreenCaptureKit, CGEvent)"]
-        WinDesk["Windows: Sources/desktop.py + windows_backend.py\n(mss, Win32 SendInput)"]
-        LinX11["Linux X11: Sources/desktop.py + ubuntu_backend.py\n(mss, xdotool, wmctrl)"]
-        LinWay["Linux Wayland (Experimental): wayland_backend.py\n(XDG Desktop Portal, PipeWire/GStreamer)"]
-    end
+    Desk["Whole-Desktop (6 tools)\nmacOS: Swift (SCK / CGEvent)\nWindows: Win32 / mss\nLinux: X11 / Wayland"]
+    A11y["Accessibility (8 tools)\nmacOS: AXUIElement\nWindows: UI Automation\nLinux: AT-SPI2"]
+    Rec["Recording (3 tools, opt-in)\nLocal FFmpeg -> MP4\n(--recordings-dir + consent)"]
+    Health["Status (1 tool)\ndesktop_backend_status"]
 
-    subgraph A11yBackend["Accessibility Backend — Sources/accessibility.py (8 tools)"]
-        MacA11y["macOS: accessibility_mac.py\n(AXUIElement)"]
-        WinA11y["Windows: accessibility_windows.py\n(UI Automation / pywinauto)"]
-        LinA11y["Linux: accessibility_linux.py\n(AT-SPI2)"]
-    end
-
-    subgraph RecBackend["Optional Local Recording — Sources/recording.py (3 tools, opt-in)"]
-        FFmpeg["Local FFmpeg (--recordings-dir, consent: true)\nmacOS avfoundation / Windows gdigrab / Linux x11grab"]
-        MP4["Local MP4 File\n(video only, no audio)"]
-    end
-
-    Client <-->|"MCP JSON-RPC over stdio\n(no HTTP server / no open ports)"| Server
-    Server --> Status
-    Server <-->|"stdio child process"| DesktopBackend
-    Server <-->|"stdio child process"| A11yBackend
-    Server -->|"optional subprocess"| FFmpeg
-    FFmpeg --> MP4
+    Client <-->|"MCP stdio"| Server
+    Server <--> Desk
+    Server <--> A11y
+    Server --> Rec
+    Server --> Health
 ```
 
 If either the whole-desktop backend or the accessibility backend fails to initialize, `Sources/full_server.py` continues serving the healthy backend and reports the status via `desktop_backend_status`.
