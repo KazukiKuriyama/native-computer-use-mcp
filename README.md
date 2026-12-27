@@ -2,7 +2,7 @@
 
 ![Desktop Control MCP with accessibility tools for macOS, Windows and Linux](assets/desktop-control.png)
 
-[日本語](README.ja.md) · [Setup examples](CLIENTS.md) · [Security](SECURITY.md) · [MIT](LICENSE)
+[Setup examples](CLIENTS.md) · [Security](SECURITY.md) · [MIT](LICENSE)
 
 Give a local AI agent accessibility and whole-desktop tools over a single MCP stdio connection on macOS, Windows and Linux.
 Start with a blank document and ask the agent to inspect the screen, type a sentence and check the result.
@@ -40,8 +40,8 @@ Clone the repository and run the installer with Python 3.12 or later. On Linux u
 the distribution's system Python and install the desktop dependencies below first.
 
 ```sh
-git clone https://github.com/KazukiKuriyama/native-desktop-mcp.git
-cd native-desktop-mcp
+git clone https://github.com/KazukiKuriyama/native-computer-use-mcp.git
+cd native-computer-use-mcp
 python3 Scripts/setup.py --register-agy
 ```
 
@@ -155,7 +155,7 @@ Capture again after changes. Python backends expire mouse coordinates after 60 s
 
 ## Development and removal
 
-[CI](https://github.com/KazukiKuriyama/native-desktop-mcp/actions) checks MCP communication on all
+[CI](https://github.com/KazukiKuriyama/native-computer-use-mcp/actions) checks MCP communication on all
 three platforms and exercises capture, clicks, typing and a key in isolated Windows and X11 sessions.
 See [contributing](CONTRIBUTING.md) and the [code of conduct](CODE_OF_CONDUCT.md).
 To uninstall, remove the client entry, restart the client, remove the installed binary or virtual

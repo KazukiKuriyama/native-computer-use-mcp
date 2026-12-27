@@ -30,8 +30,11 @@ class Wayland(MssDesktop):
             self.pipeline.set_state(Gst.State.NULL)
             self.pipeline = None
         if self.fd is not None:
-            os.close(self.fd)
-            self.fd = None
+            fd, self.fd = self.fd, None
+            try:
+                os.close(fd)
+            except OSError:
+                pass
         if self.session:
             handle, self.session = self.session, None
             try:
@@ -88,7 +91,7 @@ class Wayland(MssDesktop):
         self.fd = fds.get(reply.unpack()[0])
         self.pipeline = Gst.parse_launch(
             "pipewiresrc name=src do-timestamp=true ! videoconvert ! "
-            "video/x-raw,format=RGB ! appsink name=sink max-buffers=1 drop=true sync=false")
+            "video/x-raw,format=RGB ! appsink name=sink max-buffers=1 drop=true sync=false enable-last-sample=true")
         src = self.pipeline.get_by_name("src")
         src.set_property("fd", self.fd)
         if "pipewire-serial" in props and src.find_property("target-object"):
@@ -115,7 +118,10 @@ class Wayland(MssDesktop):
         return [dict(left=0, top=0, width=self.size[0], height=self.size[1])]
 
     def capture(self, display):
-        sample = self.pipeline.get_by_name("sink").emit("try-pull-sample", 5 * Gst.SECOND)
+        sink = self.pipeline.get_by_name("sink")
+        sample = sink.emit("try-pull-sample", 5 * Gst.SECOND)
+        if not sample:
+            sample = sink.get_property("last-sample")
         if not sample:
             self.close()
             raise RuntimeError("No PipeWire frame. Request a new portal session.")
@@ -155,12 +161,15 @@ class Wayland(MssDesktop):
                 held.append(symbol)
         finally:
             for symbol in reversed(held):
-                self.notify("KeyboardKeysym", "iu", symbol, 0)
+                try:
+                    self.notify("KeyboardKeysym", "iu", symbol, 0)
+                except Exception:
+                    pass
 
     def type_text(self, value):
         for char in value:
             sym = ord(char)
-            self.press([{10: 0xff0d, 9: 0xff09}.get(sym, sym if sym < 256 else 0x1000000 + sym)])
+            self.press([{10: 0xff0d, 13: 0xff0d, 9: 0xff09}.get(sym, sym if sym < 256 else 0x1000000 + sym)])
 
     def key(self, mods, key):
         aliases = dict(ctrl=0xffe3, shift=0xffe1, alt=0xffe9, option=0xffe9,

@@ -3,12 +3,14 @@
 import gi
 
 gi.require_version("Atspi", "2.0")
-from gi.repository import Atspi, Gio
+from gi.repository import Atspi, Gio, GLib
 
 
 class Linux:
     def __init__(self):
         Atspi.init()
+        if hasattr(Atspi, "set_timeout"):
+            Atspi.set_timeout(2000, 5000)
 
     def status(self):
         return {"api": "AT-SPI", "windows": len(self.windows())}
@@ -19,9 +21,17 @@ class Linux:
             raise RuntimeError("AT-SPI desktop unavailable. Check the session accessibility bus.")
         windows = []
         for app in self.children(desktop):
-            for index, window in enumerate(self.children(app)):
-                title = window.get_name() or ""
-                windows.append((f"{app.get_process_id()}:{index}:{title}", title, window))
+            try:
+                pid = app.get_process_id()
+                app_windows = self.children(app)
+            except GLib.Error:
+                continue
+            for index, window in enumerate(app_windows):
+                try:
+                    title = window.get_name() or ""
+                except GLib.Error:
+                    continue
+                windows.append((f"{pid}:{index}:{title}", title, window))
         return windows
 
     def apps(self):
@@ -38,12 +48,26 @@ class Linux:
             raise RuntimeError("The window manager rejected the focus request.")
 
     def children(self, element):
-        return [child for i in range(min(200, max(0, element.get_child_count())))
-                if (child := element.get_child_at_index(i)) is not None]
+        try:
+            count = min(200, max(0, element.get_child_count()))
+        except GLib.Error:
+            return []
+        found = []
+        for i in range(count):
+            try:
+                child = element.get_child_at_index(i)
+            except GLib.Error:
+                continue
+            if child is not None:
+                found.append(child)
+        return found
 
     def describe(self, element):
         action = element.get_action_iface()
-        names = [action.get_action_name(i) for i in range(action.get_n_actions())] if action else []
+        names = [
+            name for i in range(action.get_n_actions())
+            if (name := action.get_action_name(i))
+        ] if action else []
         return (element.get_role_name() or "", element.get_name() or "", names,
                 element.get_role() == Atspi.Role.PASSWORD_TEXT)
 
@@ -61,6 +85,6 @@ class Linux:
                 return
         else:
             number = element.get_value_iface()
-            if number and number.set_current_value(value):
+            if number and number.set_current_value(float(value)):
                 return
         raise RuntimeError("The app rejected the AT-SPI value.")

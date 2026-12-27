@@ -20,7 +20,9 @@ ROOT = Path(__file__).resolve().parents[1]
 VERSION = "0.1.0"
 DISPLAY_ENV = {
     "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR",
-    "XDG_SESSION_TYPE", "DBUS_SESSION_BUS_ADDRESS", "LANG", "LC_ALL", "LC_CTYPE",
+    "XDG_SESSION_TYPE", "DBUS_SESSION_BUS_ADDRESS", "AT_SPI_BUS_ADDRESS",
+    "XDG_DATA_DIRS", "XDG_DATA_HOME", "XDG_CONFIG_DIRS",
+    "NO_AT_BRIDGE", "GTK_MODULES", "LANG", "LC_ALL", "LC_CTYPE",
 }
 ACCESSIBILITY_SCRIPT = ROOT / "Sources/accessibility.py"
 
@@ -122,6 +124,7 @@ def make_server(desktop_binary, recordings_dir=None, accessibility_script=ACCESS
     @server.call_tool()
     async def call_tool(name, arguments):
         entries, lock, health, recorder, recording_lock = server.request_context.lifespan_context
+        arguments = arguments or {}
         if name == "desktop_backend_status":
             return result(health)
         if name not in entries:

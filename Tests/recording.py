@@ -37,6 +37,13 @@ async def main():
                 assert not launcher.called
             else:
                 raise AssertionError("Started without consent")
+            for bad_fps in (True, 0, 61, "30"):
+                try:
+                    await recorder.call("desktop_record_start", {"consent": True, "fps": bad_fps})
+                except ValueError:
+                    assert not launcher.called
+                else:
+                    raise AssertionError(f"Started with invalid fps: {bad_fps!r}")
             await recorder.call("desktop_record_start", {"consent": True})
             assert recorder.output.is_file() and recorder.process is process
             await recorder.close()

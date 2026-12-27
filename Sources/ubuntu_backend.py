@@ -56,10 +56,17 @@ class Ubuntu(MssDesktop):
 
     def type_text(self, value):
         target = x("getactivewindow")
-        for start in range(0, len(value), 24):
-            if x("getactivewindow") != target:
-                raise RuntimeError("Focus changed")
-            x("type", "--delay", 10, "--file", "-", data=value[start:start+24].encode())
+        lines = value.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+        for line_index, line in enumerate(lines):
+            for start in range(0, len(line), 24):
+                if x("getactivewindow") != target:
+                    raise RuntimeError("Focus changed")
+                x("type", "--clearmodifiers", "--delay", 10, "--file", "-",
+                  data=line[start:start+24].encode())
+            if line_index < len(lines) - 1:
+                if x("getactivewindow") != target:
+                    raise RuntimeError("Focus changed")
+                x("key", "--clearmodifiers", "Return")
 
     def key(self, mods, key):
         aliases = {"cmd": "Super_L", "option": "alt", "super": "Super_L"}

@@ -39,17 +39,25 @@ class Accessibility:
         self.apps = {}
 
     def call(self, name, args):
+        if not isinstance(args, dict):
+            raise ValueError("Expected an arguments object.")
         api = self.backend
         if name == "accessibility_status":
             return api.status()
         if name == "accessibility_apps":
-            query = args["query"].casefold()
-            matches = [(key, title, app) for key, title, app in api.apps()
-                       if query in title.casefold()][:100]
+            raw_query = args.get("query")
+            if not isinstance(raw_query, str) or len(raw_query) > 150:
+                raise ValueError("query must be a string up to 150 characters.")
+            query = raw_query.casefold()
+            matches = [(key, str(title), app) for key, title, app in api.apps()
+                       if title and query in str(title).casefold()][:100]
             self.apps = {key: app for key, _, app in matches}
             return {"apps": [{"id": key, "name": title} for key, title, _ in matches]}
         if name == "accessibility_launch":
-            app = self.apps.get(args["app"])
+            app_id = args.get("app")
+            if not isinstance(app_id, str):
+                raise ValueError("app must be a string.")
+            app = self.apps.get(app_id)
             if app is None:
                 raise ValueError("Search for the application before launching it.")
             self.snapshot = None
@@ -61,7 +69,10 @@ class Accessibility:
             return {"windows": [{"id": key, "title": title} for key, title, _ in listed]}
         if name in {"accessibility_tree", "accessibility_activate"}:
             self.snapshot = None
-            window = self.windows.get(args["window"])
+            window_id = args.get("window")
+            if not isinstance(window_id, str):
+                raise ValueError("window must be a string.")
+            window = self.windows.get(window_id)
             if window is None:
                 raise ValueError("Window unavailable. List windows again.")
             if name == "accessibility_activate":
@@ -77,11 +88,14 @@ class Accessibility:
                     if parent is None:
                         raise
                     continue
+                role_text = str(role or "")
+                label_text = str(label or "")
+                action_list = [str(a) for a in (actions or []) if a]
                 index = len(nodes)
-                nodes.append({"id": index, "parent": parent, "role": role,
-                              "name": "" if protected else label[:240],
-                              "actions": [] if protected else actions})
-                refs.append((element, protected, actions))
+                nodes.append({"id": index, "parent": parent, "role": role_text,
+                              "name": "" if protected else label_text[:240],
+                              "actions": [] if protected else action_list})
+                refs.append((element, protected, action_list))
                 if depth < 12 and not protected:
                     try:
                         children = api.children(element)
@@ -95,9 +109,9 @@ class Accessibility:
         if self.snapshot is None:
             raise ValueError("Read a fresh accessibility tree first.")
         token, timestamp, refs = self.snapshot
-        if args["snapshot"] != token or time.monotonic() - timestamp > 60:
+        if not isinstance(args.get("snapshot"), str) or args["snapshot"] != token or time.monotonic() - timestamp > 60:
             raise ValueError("Stale accessibility snapshot.")
-        index = args["element"]
+        index = args.get("element")
         if type(index) is not int or not 0 <= index < len(refs):
             raise ValueError("Unknown element ID.")
         element, protected, actions = refs[index]
@@ -105,13 +119,24 @@ class Accessibility:
             raise ValueError("Protected controls cannot be modified.")
         self.snapshot = None
         if name == "accessibility_invoke":
-            if args["action"] not in actions:
+            action = args.get("action")
+            if not isinstance(action, str) or action not in actions:
                 raise ValueError("Action was not offered by the control.")
-            api.invoke(element, args["action"])
+            api.invoke(element, action)
         else:
-            value = args["value"]
-            if isinstance(value, (int, float)) and not math.isfinite(value):
-                raise ValueError("Value must be finite.")
+            value = args.get("value")
+            if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+                raise ValueError("Value must be a string or finite number.")
+            if isinstance(value, str):
+                if "\0" in value or len(value) > 4096:
+                    raise ValueError("Value must be at most 4096 characters without NUL.")
+            else:
+                try:
+                    finite = math.isfinite(value)
+                except OverflowError:
+                    finite = False
+                if not finite:
+                    raise ValueError("Value must be finite.")
             api.set_value(element, value)
         return {"applied": True, "refresh_required": True}
 
@@ -139,7 +164,7 @@ async def main():
     async def call_tool(name, arguments):
         if name not in {item.name for item in TOOLS}:
             return result({"error": "Unknown accessibility tool"}, error=True)
-        return result(accessibility.call(name, arguments))
+        return result(accessibility.call(name, arguments or {}))
 
     async with stdio_server() as (read, write):
         await server.run(read, write, server.create_initialization_options())

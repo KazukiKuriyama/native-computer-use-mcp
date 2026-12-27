@@ -37,11 +37,19 @@ def result(data, error=False):
     )
 
 
+SAFE_ENV = {
+    "HOME", "LOGNAME", "PATH", "SHELL", "TERM", "USER", "TMPDIR",
+    "SYSTEMROOT", "WINDIR", "COMSPEC", "TEMP", "TMP", "USERPROFILE",
+    "APPDATA", "LOCALAPPDATA", "DESKTOP_CONTROL_SCREEN_DEVICE",
+}
+
+
 class Recorder:
     def __init__(self, ffmpeg: str, directory: Path, env):
         self.ffmpeg = ffmpeg
         self.directory = directory
-        self.env = os.environ.copy() | env
+        base = {k: v for k, v in os.environ.items() if k in SAFE_ENV}
+        self.env = base | env
         self.output = None
         self.process = None
 
@@ -50,7 +58,7 @@ class Recorder:
             return ["-f", "gdigrab", "-framerate", str(fps), "-i", "desktop"]
         if sys.platform == "darwin":
             device = self.env.get("DESKTOP_CONTROL_SCREEN_DEVICE")
-            if not device or not device.isdecimal():
+            if not device or not (device.isascii() and device.isdigit()):
                 raise RuntimeError("Set DESKTOP_CONTROL_SCREEN_DEVICE to the FFmpeg display device index.")
             return ["-f", "avfoundation", "-framerate", str(fps), "-i", f"{device}:none"]
         display = self.env.get("DISPLAY")
@@ -64,16 +72,20 @@ class Recorder:
             return
         # Keep the process reference until it has exited, including on cancellation.
         with anyio.CancelScope(shield=True):
-            if process.returncode is None and process.stdin is not None:
-                try:
-                    await process.stdin.send(b"q\n")
-                except (anyio.BrokenResourceError, anyio.ClosedResourceError):
-                    pass
             with anyio.move_on_after(10):
+                if process.returncode is None and process.stdin is not None:
+                    try:
+                        await process.stdin.send(b"q\n")
+                    except (anyio.BrokenResourceError, anyio.ClosedResourceError, OSError):
+                        pass
                 await process.wait()
             if process.returncode is None:
-                process.kill()
-                await process.wait()
+                try:
+                    process.kill()
+                except (ProcessLookupError, PermissionError):
+                    pass
+                with anyio.move_on_after(5):
+                    await process.wait()
             code = process.returncode
             await process.aclose()
             self.process = None
@@ -81,6 +93,7 @@ class Recorder:
             raise RuntimeError("Recording failed; see ffmpeg.log in the capture folder.")
 
     async def call(self, name, args):
+        args = args or {}
         if name == "desktop_record_status":
             return result({"active": self.process is not None and self.process.returncode is None,
                            "exit_code": self.process.returncode if self.process else None,
@@ -90,24 +103,40 @@ class Recorder:
                 raise ValueError("There is no active recording.")
             await self.stop()
             return result({"active": False, "path": str(self.output)})
+        if name != "desktop_record_start":
+            raise ValueError(f"Unknown recording tool: {name}")
         if args.get("consent") is not True:
             raise ValueError("Explicit consent is required before recording.")
         if self.process is not None:
             raise ValueError("Stop the previous recording first.")
-        input_args = self.input_args(args.get("fps", 30))
+        fps = args.get("fps", 30)
+        if type(fps) is not int or not 1 <= fps <= 60:
+            raise ValueError("fps must be an integer between 1 and 60.")
+        input_args = self.input_args(fps)
         folder = Path(tempfile.mkdtemp(prefix="desktop-recording-", dir=self.directory))
-        self.output = folder / "capture.mp4"
-        with (folder / "ffmpeg.log").open("wb") as log:
-            self.process = await anyio.open_process([
-                self.ffmpeg, "-hide_banner", "-loglevel", "warning", "-n",
-                *input_args, "-an", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2",
-                "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
-                str(self.output)
-            ], env=self.env, stdout=subprocess.DEVNULL, stderr=log)
-        await anyio.sleep(0.4)
+        output = folder / "capture.mp4"
+        try:
+            with (folder / "ffmpeg.log").open("wb") as log:
+                self.process = await anyio.open_process([
+                    self.ffmpeg, "-hide_banner", "-loglevel", "warning", "-n",
+                    *input_args, "-an", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2",
+                    "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+                    str(output)
+                ], env=self.env, stdout=subprocess.DEVNULL, stderr=log)
+        except Exception:
+            for item in folder.iterdir():
+                item.unlink(missing_ok=True)
+            folder.rmdir()
+            raise
+        self.output = output
+        try:
+            await anyio.sleep(0.4)
+        except BaseException:
+            await self.close()
+            raise
         if self.process.returncode is not None:
-            await self.stop()
-            raise RuntimeError("Recorder exited during startup.")
+            await self.close()
+            raise RuntimeError("Recorder exited during startup; see ffmpeg.log in the capture folder.")
         return result({"active": True, "path": str(self.output)})
 
     async def close(self):

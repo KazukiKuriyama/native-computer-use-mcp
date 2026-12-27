@@ -63,7 +63,9 @@ def main():
     if sys.platform == "linux" and not wayland:
         require("xdotool")
         require("wmctrl")
-    venv.EnvBuilder(with_pip=True, system_site_packages=sys.platform == "linux").create(directory)
+    venv.EnvBuilder(
+        with_pip=True, symlinks=os.name != "nt", system_site_packages=sys.platform == "linux"
+    ).create(directory)
     python = directory / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
     requirements = ["-r", "requirements-full.txt"]
     if sys.platform != "darwin":

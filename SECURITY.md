@@ -4,7 +4,7 @@ The latest published release receives fixes. Upgrade before retesting a problem.
 
 ## Report privately
 
-Use [GitHub private vulnerability reporting](https://github.com/KazukiKuriyama/native-desktop-mcp/security/advisories/new).
+Use [GitHub private vulnerability reporting](https://github.com/KazukiKuriyama/native-computer-use-mcp/security/advisories/new).
 Include the version or commit, OS and session type, the smallest safe reproduction,
 expected behavior and impact. Use synthetic data. Remove tokens, window titles,
 screenshots, private paths and personal information. Please coordinate disclosure

@@ -120,8 +120,12 @@ class Desktop:
             b.type_text(value)
         elif name == "desktop_key":
             *mods, key = args["key"].lower().split("+")
-            if any(m not in ("ctrl", "shift", "alt", "cmd", "option", "super")
-                   for m in mods) or len(set(mods)) != len(mods) or len(mods) > 4:
+            canonical = {"ctrl": "ctrl", "shift": "shift", "alt": "alt",
+                         "option": "alt", "cmd": "super", "super": "super"}
+            if any(m not in canonical for m in mods):
+                raise ValueError("Invalid modifiers")
+            norm = [canonical[m] for m in mods]
+            if len(set(norm)) != len(norm) or len(norm) > 4:
                 raise ValueError("Invalid modifiers")
             b.key(mods, key)
         return [text("Front: " + b.front())]
@@ -183,7 +187,13 @@ def serve():
             continue
         reply = dict(jsonrpc="2.0", id=req["id"])
         method = req.get("method")
-        p = req.get("params", {})
+        p = req.get("params")
+        if p is None:
+            p = {}
+        elif not isinstance(p, dict):
+            reply["error"] = dict(code=-32602, message="Invalid params")
+            print(json.dumps(reply), flush=True)
+            continue
         try:
             if method == "initialize":
                 version = p.get("protocolVersion")
@@ -195,7 +205,10 @@ def serve():
             elif method == "ping":
                 reply["result"] = {}
             elif method == "tools/call":
-                reply["result"] = {"content": desktop.call(p.get("name"), p.get("arguments", {}))}
+                arguments = p.get("arguments")
+                if arguments is None:
+                    arguments = {}
+                reply["result"] = {"content": desktop.call(p.get("name"), arguments)}
             else:
                 reply["error"] = dict(code=-32601, message="Unknown method")
         except Exception as exc:

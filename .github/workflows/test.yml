@@ -2,7 +2,7 @@ name: Test
 on:
   push:
     branches: [main]
-    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+    tags: ['v[0-9]*.[0-9]*.[0-9]*']
   pull_request:
 permissions:
   contents: read
@@ -46,8 +46,8 @@ jobs:
           /usr/bin/python3 -m venv --system-site-packages .venv
           .venv/bin/python -m pip install -r requirements-full.txt -r requirements.txt
           dbus-run-session -- /usr/bin/python3 Tests/portal.py
-          dbus-run-session -- xvfb-run -a sh -c '.venv/bin/python Tests/full_server.py'
-          dbus-run-session -- xvfb-run -a .venv/bin/python Tests/atspi_gui.py
+          xvfb-run -a dbus-run-session -- .venv/bin/python Tests/full_server.py
+          xvfb-run -a dbus-run-session -- .venv/bin/python Tests/atspi_gui.py
           .venv/bin/python Tests/degraded.py
           .venv/bin/python Tests/recording.py
           .venv/bin/python Tests/accessibility.py
@@ -87,4 +87,4 @@ jobs:
           fi
           gh release create "$TAG" --repo "$repo" --verify-tag \
             --title "Desktop Control MCP $TAG" --generate-notes \
-            --notes "Source release for macOS, Windows and Linux. [Installation](https://github.com/$repo/blob/$TAG/README.md#install) · [日本語](https://github.com/$repo/blob/$TAG/README.ja.md) · [Client examples](https://github.com/$repo/blob/$TAG/CLIENTS.md)"
+            --notes "Source release for macOS, Windows and Linux. [Installation](https://github.com/$repo/blob/$TAG/README.md#install) · [Client examples](https://github.com/$repo/blob/$TAG/CLIENTS.md)"

@@ -57,7 +57,7 @@ struct Failure: Error {
   init(_ s: String) { reason = s }
 }
 func front() -> String { NSWorkspace.shared.frontmostApplication?.localizedName ?? "unknown" }
-var frame: (CGRect, Int, Int, CGDirectDisplayID)?
+var frame: (CGRect, Int, Int, CGDirectDisplayID, ContinuousClock.Instant)?
 func run(_ name: String, _ a: Obj) async throws -> [Obj] {
   guard let tool = specs.first(where: { $0["name"] as? String == name }),
     let schema = tool["inputSchema"] as? Obj,
@@ -100,7 +100,9 @@ func run(_ name: String, _ a: Obj) async throws -> [Obj] {
     ).displays
     let id: UInt32
     if let raw = a["display"] {
-      guard let requested = raw as? UInt32 else { throw Failure("Invalid display ID") }
+      guard let n = raw as? Int, let requested = UInt32(exactly: n) else {
+        throw Failure("Invalid display ID")
+      }
       id = requested
     } else {
       id = CGMainDisplayID()
@@ -119,7 +121,7 @@ func run(_ name: String, _ a: Obj) async throws -> [Obj] {
       let data = NSBitmapImageRep(cgImage: image).representation(
         using: .jpeg, properties: [.compressionFactor: 0.86])
     else { throw Failure("JPEG error") }
-    frame = (CGDisplayBounds(id), image.width, image.height, id)
+    frame = (CGDisplayBounds(id), image.width, image.height, id, .now)
     return [
       msg(
         "Front: \(front()), display \(id) \(image.width)x\(image.height), available IDs \(displays.map{$0.displayID})"
@@ -127,11 +129,18 @@ func run(_ name: String, _ a: Obj) async throws -> [Obj] {
     ]
   }
   if name == "desktop_focus" {
-    guard let s = a["app"] as? String,
-      let app = NSWorkspace.shared.runningApplications.first(where: {
-        $0.localizedName == s || $0.bundleIdentifier == s
-      }), app.activate(options: [])
-    else { throw Failure("Cannot activate app") }
+    frame = nil
+    guard let s = a["app"] as? String else { throw Failure("Cannot activate app") }
+    let apps = NSWorkspace.shared.runningApplications
+    guard let app = apps.first(where: {
+      $0.activationPolicy == .regular && ($0.localizedName == s || $0.bundleIdentifier == s)
+    }) ?? apps.first(where: { $0.localizedName == s || $0.bundleIdentifier == s }) else {
+      throw Failure("Cannot activate app")
+    }
+    if app.isHidden { app.unhide() }
+    guard app.activate() else {
+      throw Failure("Cannot activate app")
+    }
     try await Task.sleep(nanoseconds: 300_000_000)
     return [msg("Front: " + front())]
   }
@@ -148,7 +157,7 @@ func run(_ name: String, _ a: Obj) async throws -> [Obj] {
     for down in [true, false] {
       let event = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: down)
       event?.flags = flags
-      if let string = string {
+      if down, let string = string {
         let u = Array(string.utf16)
         event?.keyboardSetUnicodeString(stringLength: u.count, unicodeString: u)
       }
@@ -157,46 +166,67 @@ func run(_ name: String, _ a: Obj) async throws -> [Obj] {
   }
   switch name {
   case "desktop_type":
-    guard let s = a["text"] as? String, s.utf16.count <= 4096,
+    guard let s = a["text"] as? String, !s.isEmpty, !s.contains("\0"), s.utf16.count <= 4096,
       s.allSatisfy({ $0.utf16.count <= 20 })
     else { throw Failure("Invalid text or over 4096 UTF16 units") }
     guard let target = NSWorkspace.shared.frontmostApplication?.processIdentifier else {
       throw Failure("No focused app")
     }
-    var chunk = ""
-    for c in s {
-      if chunk.utf16.count + c.utf16.count > 20 {
-        guard target == NSWorkspace.shared.frontmostApplication?.processIdentifier else {
-          throw Failure("Focus changed")
-        }
-        try press(0, [], chunk)
-        chunk = ""
-      }
-      chunk.append(c)
-    }
-    if !chunk.isEmpty {
+    func flushChunk(_ chunk: inout String) throws {
+      guard !chunk.isEmpty else { return }
       guard target == NSWorkspace.shared.frontmostApplication?.processIdentifier else {
         throw Failure("Focus changed")
       }
       try press(0, [], chunk)
+      chunk = ""
     }
+    var chunk = ""
+    for c in s {
+      if c == "\n" || c == "\r" || c == "\r\n" {
+        try flushChunk(&chunk)
+        guard target == NSWorkspace.shared.frontmostApplication?.processIdentifier else {
+          throw Failure("Focus changed")
+        }
+        try press(36, [])
+        continue
+      }
+      if c == "\t" {
+        try flushChunk(&chunk)
+        guard target == NSWorkspace.shared.frontmostApplication?.processIdentifier else {
+          throw Failure("Focus changed")
+        }
+        try press(48, [])
+        continue
+      }
+      if chunk.utf16.count + c.utf16.count > 20 {
+        try flushChunk(&chunk)
+      }
+      chunk.append(c)
+    }
+    try flushChunk(&chunk)
   case "desktop_key":
     guard let s = a["key"] as? String else { throw Failure("Missing key") }
     var parts = s.lowercased().components(separatedBy: "+")
     guard let k = keys[parts.removeLast()] else { throw Failure("Unknown key") }
+    guard parts.count <= 4 else { throw Failure("Invalid modifiers") }
     var flags = CGEventFlags()
     for m in parts {
+      let flag: CGEventFlags
       switch m {
-      case "cmd", "command": flags.insert(.maskCommand)
-      case "ctrl", "control": flags.insert(.maskControl)
-      case "shift": flags.insert(.maskShift)
-      case "option", "alt": flags.insert(.maskAlternate)
+      case "cmd", "command": flag = .maskCommand
+      case "ctrl", "control": flag = .maskControl
+      case "shift": flag = .maskShift
+      case "option", "alt": flag = .maskAlternate
       default: throw Failure("Unknown modifier")
       }
+      guard !flags.contains(flag) else { throw Failure("Duplicate modifier") }
+      flags.insert(flag)
     }
     try press(k, flags)
   case "desktop_mouse":
-    guard let (r, w, h, id) = frame, CGDisplayBounds(id) == r else {
+    guard let (r, w, h, id, capturedAt) = frame,
+      ContinuousClock.now - capturedAt <= .seconds(60), CGDisplayBounds(id) == r
+    else {
       throw Failure("Call desktop_screen first")
     }
     func point(_ x: String, _ y: String) throws -> CGPoint {
@@ -218,15 +248,18 @@ func run(_ name: String, _ a: Obj) async throws -> [Obj] {
     switch a["action"] as? String {
     case "move": try mouse(.mouseMoved, p)
     case "click", "double_click":
+      try mouse(.mouseMoved, p)
       for n in 1...(a["action"] as? String == "click" ? 1 : 2) {
         try mouse(.leftMouseDown, p, Int64(n))
         try mouse(.leftMouseUp, p, Int64(n))
       }
     case "right_click":
+      try mouse(.mouseMoved, p)
       try mouse(.rightMouseDown, p, 1, .right)
       try mouse(.rightMouseUp, p, 1, .right)
     case "drag":
       let q = try point("endX", "endY")
+      try mouse(.mouseMoved, p)
       try mouse(.leftMouseDown, p)
       defer { try? mouse(.leftMouseUp, q) }
       for i in 1...30 {
@@ -234,8 +267,10 @@ func run(_ name: String, _ a: Obj) async throws -> [Obj] {
         try mouse(.leftMouseDragged, CGPoint(x: p.x + (q.x - p.x) * f, y: p.y + (q.y - p.y) * f))
       }
     case "scroll":
-      guard let lines = a["lines"] as? Int32, (-100...100).contains(lines) else {
-        throw Failure("Supply lines between -100 and 100")
+      guard let rawLines = a["lines"] as? Int, let lines = Int32(exactly: rawLines),
+        lines != 0, (-100...100).contains(lines)
+      else {
+        throw Failure("Supply lines between -100 and 100 (non-zero)")
       }
       try mouse(.mouseMoved, p)
       try send(
@@ -292,4 +327,4 @@ Task.detached {
   }
   exit(0)
 }
-dispatchMain()
+RunLoop.main.run()

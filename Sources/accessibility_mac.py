@@ -22,31 +22,48 @@ class Mac:
             raise RuntimeError("Grant Accessibility permission to the MCP host in System Settings.")
         windows = []
         for app in NSWorkspace.sharedWorkspace().runningApplications():
+            if app.isTerminated() or app.activationPolicy() != 0:
+                continue
             pid = app.processIdentifier()
             root = AX.AXUIElementCreateApplication(pid)
             AX.AXUIElementSetMessagingTimeout(root, 0.25)
             for index, node in enumerate(attr(root, "AXWindows", [])):
-                title = str(attr(node, "AXTitle", app.localizedName() or ""))
+                AX.AXUIElementSetMessagingTimeout(node, 0.5)
+                title = str(attr(node, "AXTitle") or app.localizedName() or "")
                 windows.append((f"{pid}:{index}:{title}", title, node))
         return windows
 
     def apps(self):
         found = {}
-        for base in (Path("/Applications"), Path("/System/Applications"), Path.home() / "Applications"):
+        search_dirs = (
+            Path("/Applications"),
+            Path("/Applications/Utilities"),
+            Path("/System/Applications"),
+            Path("/System/Applications/Utilities"),
+            Path.home() / "Applications",
+        )
+        for base in search_dirs:
+            if not base.is_dir():
+                continue
             for path in sorted(base.glob("*.app")):
                 bundle = NSBundle.bundleWithPath_(str(path))
                 key = bundle.bundleIdentifier() if bundle else None
                 if key:
                     found[key] = key, path.stem, key
-        return found.values()
+        return list(found.values())
 
     def launch(self, bundle_id):
         subprocess.run(["/usr/bin/open", "-b", bundle_id], check=True, timeout=15)
 
     def activate(self, window):
+        AX.AXUIElementSetMessagingTimeout(window, 1.0)
         error, pid = AX.AXUIElementGetPid(window, None)
         app = NSRunningApplication.runningApplicationWithProcessIdentifier_(pid) if not error else None
-        if app is None or not app.activateWithOptions_(0):
+        if app is None:
+            raise RuntimeError("The app could not be activated.")
+        if app.isHidden():
+            app.unhide()
+        if not app.activateWithOptions_(2):
             raise RuntimeError("The app could not be activated.")
         if AX.AXUIElementPerformAction(window, "AXRaise") != 0:
             raise RuntimeError("The app activated but rejected raising this window.")
@@ -59,8 +76,16 @@ class Mac:
         role = str(attr(element, "AXRole", ""))
         subrole = str(attr(element, "AXSubrole", ""))
         error, actions = AX.AXUIElementCopyActionNames(element, None)
-        label = str(attr(element, "AXTitle", attr(element, "AXDescription", "")))
-        return role, label, list(actions or []) if error == 0 else [], subrole == "AXSecureTextField"
+        label = str(
+            attr(element, "AXTitle")
+            or attr(element, "AXDescription")
+            or attr(element, "AXPlaceholderValue")
+            or ""
+        )
+        return (
+            role, label, list(actions or []) if error == 0 else [],
+            role == "AXSecureTextField" or subrole == "AXSecureTextField",
+        )
 
     def invoke(self, element, action):
         if AX.AXUIElementPerformAction(element, action) != 0:
