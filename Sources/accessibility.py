@@ -26,7 +26,7 @@ TOOLS = [
     tool("accessibility_invoke", "Invoke an action offered by a control in the latest tree.",
          TARGET | {"action": {"type": "string"}}, ["snapshot", "element", "action"]),
     tool("accessibility_set_value", "Replace an editable control's value without moving the pointer.",
-         TARGET | {"value": {"type": ["string", "number"], "maxLength": 4096}},
+         TARGET | {"value": {"anyOf": [{"type": "string", "maxLength": 4096}, {"type": "number"}]}},
          ["snapshot", "element", "value"]),
 ]
 

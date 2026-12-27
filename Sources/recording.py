@@ -24,7 +24,7 @@ def tool(name, description, properties=None, required=None):
 TOOLS = [
     tool("desktop_record_start",
          "Start recording the real desktop to a new local file. Ask the user before recording.",
-         {"consent": {"type": "boolean", "const": True},
+         {"consent": {"type": "boolean", "description": "Must be true after explicit user confirmation."},
           "fps": {"type": "integer", "minimum": 1, "maximum": 60}}, ["consent"]),
     tool("desktop_record_status", "Show the state and local path of this connection's recording."),
     tool("desktop_record_stop", "Stop and keep this connection's recording."),

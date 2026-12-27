@@ -77,4 +77,37 @@ Antigravity CLI · macOS
 agy mcp add desktop-control "$HOME/.local/bin/desktop-control-mcp"
 ```
 
+## Claude Desktop / Claude Code
+
+Claude Code CLI (full server):
+
+```sh
+claude mcp add desktop-control -- \
+  /path/to/native-computer-use-mcp/.venv/bin/python \
+  /path/to/native-computer-use-mcp/Sources/full_server.py
+```
+
+`claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "desktop-control": {
+      "command": "/path/to/native-computer-use-mcp/.venv/bin/python",
+      "args": ["/path/to/native-computer-use-mcp/Sources/full_server.py"]
+    }
+  }
+}
+```
+
+## OpenAI Codex CLI
+
+`~/.codex/config.toml` (local stdio):
+
+```toml
+[mcp_servers.desktop-control]
+command = "/path/to/native-computer-use-mcp/.venv/bin/python"
+args = ["/path/to/native-computer-use-mcp/Sources/full_server.py"]
+```
+
 For any local stdio client, start with `desktop_status` and leave automatic approval disabled.
