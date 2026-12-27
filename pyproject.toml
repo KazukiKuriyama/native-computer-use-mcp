@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "native-computer-use-mcp"
+version = "0.1.2"
+description = "Give a local AI agent native accessibility and whole-desktop tools over MCP stdio on macOS, Windows, and Linux."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12"
+dependencies = [
+    "mcp==1.30.0",
+    "mss==10.2.0; sys_platform != 'darwin'",
+    "Pillow==13.0.0; sys_platform != 'darwin'",
+    "pywin32==312; sys_platform == 'win32'",
+    "pywinauto==0.6.9; sys_platform == 'win32'",
+    "pyobjc-framework-ApplicationServices>=11,<13; sys_platform == 'darwin'",
+]
+
+[project.urls]
+Homepage = "https://github.com/KazukiKuriyama/native-computer-use-mcp"
+Repository = "https://github.com/KazukiKuriyama/native-computer-use-mcp"
+Issues = "https://github.com/KazukiKuriyama/native-computer-use-mcp/issues"
+
+[project.scripts]
+native-computer-use-mcp = "full_server:main"
+
+[tool.setuptools]
+py-modules = [
+    "accessibility",
+    "accessibility_linux",
+    "accessibility_mac",
+    "accessibility_windows",
+    "desktop",
+    "full_server",
+    "indicator",
+    "recording",
+    "ubuntu_backend",
+    "wayland_backend",
+    "windows_backend",
+]
+
+[tool.setuptools.package-dir]
+"" = "Sources"

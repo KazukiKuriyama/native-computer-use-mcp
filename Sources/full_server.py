@@ -17,15 +17,16 @@ from mcp.server.stdio import stdio_server
 from indicator import Indicator, describe_action
 from recording import Recorder, TOOLS as RECORDING_TOOLS, result, tool
 
-ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.1.0"
+SOURCES_DIR = Path(__file__).resolve().parent
+ROOT = SOURCES_DIR.parent
+VERSION = "0.1.2"
 DISPLAY_ENV = {
     "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR",
     "XDG_SESSION_TYPE", "DBUS_SESSION_BUS_ADDRESS", "AT_SPI_BUS_ADDRESS",
     "XDG_DATA_DIRS", "XDG_DATA_HOME", "XDG_CONFIG_DIRS",
     "NO_AT_BRIDGE", "GTK_MODULES", "LANG", "LC_ALL", "LC_CTYPE",
 }
-ACCESSIBILITY_SCRIPT = ROOT / "Sources/accessibility.py"
+ACCESSIBILITY_SCRIPT = SOURCES_DIR / "accessibility.py"
 
 
 async def connect(stack, command, args, env):
@@ -79,7 +80,7 @@ def make_server(desktop_binary, recordings_dir=None, accessibility_script=ACCESS
             if sys.platform == "darwin":
                 desktop = (desktop_binary, [])
             else:
-                desktop = (sys.executable, [str(ROOT / "Sources/desktop.py")])
+                desktop = (sys.executable, [str(SOURCES_DIR / "desktop.py")])
             entries = {}
             health = {}
             for label, command, args, child_env, required in (
@@ -116,7 +117,7 @@ def make_server(desktop_binary, recordings_dir=None, accessibility_script=ACCESS
             if sys.platform == "darwin" and desktop_binary.is_file():
                 indicator_cmd = [str(desktop_binary), "--indicator"]
             else:
-                indicator_cmd = [sys.executable, str(ROOT / "Sources/indicator.py")]
+                indicator_cmd = [sys.executable, str(SOURCES_DIR / "indicator.py")]
             from recording import SAFE_ENV
             indicator_env = {k: v for k, v in os.environ.items() if k in SAFE_ENV} | env
             indicator = Indicator(indicator_cmd, indicator_env)

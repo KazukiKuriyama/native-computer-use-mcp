@@ -7,8 +7,22 @@ absolute paths from installation. For Python, put the interpreter in the command
 and the script in the arguments. In OpenCode use one array for both. For macOS
 use only the binary. Restart the client and check tool discovery.
 
-For the [full server](README.md#setup), use the virtual environment’s Python and
-`Sources/full_server.py` on every OS. For example, in an MCP client using `mcpServers`:
+For the [full server](README.md#setup), the simplest configuration on Windows uses
+[`uvx`](https://docs.astral.sh/uv/), which manages Python 3.12 automatically without
+touching your system Python:
+
+```json
+{
+  "mcpServers": {
+    "desktop-control": {
+      "command": "uvx",
+      "args": ["--from", "git+https://github.com/KazukiKuriyama/native-computer-use-mcp", "native-computer-use-mcp"]
+    }
+  }
+}
+```
+
+Or use the virtual environment’s Python and `Sources/full_server.py` on every OS:
 
 ```json
 {

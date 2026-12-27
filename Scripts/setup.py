@@ -34,8 +34,9 @@ def main():
     parser.add_argument("--recordings-dir", type=Path,
                         help="Enable recording tools with this existing local directory.")
     options = parser.parse_args()
-    if sys.version_info < (3, 12):
-        parser.error("Use Python 3.12 or later.")
+    uv = shutil.which("uv") if sys.platform != "linux" else None
+    if not uv and sys.version_info < (3, 12):
+        parser.error("Install uv (https://docs.astral.sh/uv/) or use Python 3.12 or later.")
     if sys.platform not in {"darwin", "linux", "win32"}:
         parser.error("This platform is unsupported.")
     if options.recordings_dir is not None and not options.recordings_dir.is_dir():
@@ -69,14 +70,18 @@ def main():
     if sys.platform == "linux" and not wayland:
         require("xdotool")
         require("wmctrl")
-    venv.EnvBuilder(
-        with_pip=True, symlinks=os.name != "nt", system_site_packages=sys.platform == "linux"
-    ).create(directory)
     python = directory / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
     requirements = ["-r", "requirements-full.txt"]
     if sys.platform != "darwin":
         requirements.extend(["-r", "requirements.txt"])
-    run(str(python), "-m", "pip", "install", *requirements)
+    if uv:
+        run(uv, "venv", "--python", "3.12", str(directory))
+        run(uv, "pip", "install", "--python", str(python), *requirements)
+    else:
+        venv.EnvBuilder(
+            with_pip=True, symlinks=os.name != "nt", system_site_packages=sys.platform == "linux"
+        ).create(directory)
+        run(str(python), "-m", "pip", "install", *requirements)
     args = [str(ROOT / "Sources/full_server.py")]
     if options.recordings_dir:
         args.extend(["--recordings-dir", str(options.recordings_dir.resolve())])

@@ -14,7 +14,16 @@ need() {
 
 need curl
 need tar
-need python3
+
+OS_NAME="$(uname -s)"
+if [ "$OS_NAME" = "Darwin" ] && command -v uv >/dev/null 2>&1; then
+  RUNNER="uv"
+elif command -v python3 >/dev/null 2>&1; then
+  RUNNER="python3"
+else
+  echo "Error: Install uv (https://docs.astral.sh/uv/) or Python 3.12+ and re-run this installer." >&2
+  exit 1
+fi
 
 if [ "$VERSION" = "latest" ]; then
   BASE_URL="https://github.com/$REPO/releases/latest/download"
@@ -77,4 +86,8 @@ rm -rf "$INSTALL_DIR/.build"
 
 echo "Installed $TAG to $INSTALL_DIR"
 cd "$INSTALL_DIR"
-exec python3 Scripts/setup.py "$@"
+if [ "$RUNNER" = "uv" ]; then
+  exec uv run --no-project --python 3.12 Scripts/setup.py "$@"
+else
+  exec python3 Scripts/setup.py "$@"
+fi

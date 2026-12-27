@@ -10,9 +10,24 @@ No separate network service or API key is required by this server.
 
 ## Install
 
-### Quick install from GitHub Release (recommended, no git required)
+### Run directly with `uvx` (recommended on Windows, no system Python changes)
 
-Requires Python 3.12 or later. On Linux, install the OS desktop packages under [Linux](#linux) first so the distribution's system Python has AT-SPI2 support.
+If you have [`uv`](https://docs.astral.sh/uv/) installed, it automatically downloads Python 3.12 in an isolated environment without changing your system Python:
+
+```json
+{
+  "mcpServers": {
+    "desktop-control": {
+      "command": "uvx",
+      "args": ["--from", "git+https://github.com/KazukiKuriyama/native-computer-use-mcp", "native-computer-use-mcp"]
+    }
+  }
+}
+```
+
+### Quick install from GitHub Release (no git required)
+
+Requires [`uv`](https://docs.astral.sh/uv/) (recommended on macOS/Windows so your system Python is untouched) or Python 3.12 or later. On Linux, install the OS desktop packages under [Linux](#linux) first so the distribution's system Python has AT-SPI2 support.
 
 **macOS / Linux:**
 

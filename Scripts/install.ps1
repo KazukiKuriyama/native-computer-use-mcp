@@ -51,10 +51,14 @@ try {
     Write-Host "Installed $Tag to $InstallDir"
     Push-Location $InstallDir
     try {
-        if (Get-Command py -ErrorAction SilentlyContinue) {
+        if (Get-Command uv -ErrorAction SilentlyContinue) {
+            & uv run --no-project --python 3.12 Scripts\setup.py @args
+        } elseif (Get-Command py -ErrorAction SilentlyContinue) {
             & py -3.12 Scripts\setup.py @args
-        } else {
+        } elseif (Get-Command python -ErrorAction SilentlyContinue) {
             & python Scripts\setup.py @args
+        } else {
+            throw "Install uv (https://docs.astral.sh/uv/) or Python 3.12+, then re-run this installer."
         }
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     } finally {
