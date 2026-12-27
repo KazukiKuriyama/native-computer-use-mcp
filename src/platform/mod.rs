@@ -1,9 +1,17 @@
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 mod stub;
 #[cfg(windows)]
 mod windows;
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+pub use linux::{create_accessibility, create_desktop, create_indicator};
+#[cfg(target_os = "macos")]
+pub use macos::{create_accessibility, create_desktop, create_indicator};
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 pub use stub::{create_accessibility, create_desktop, create_indicator};
 #[cfg(windows)]
 pub use windows::{create_accessibility, create_desktop, create_indicator};
