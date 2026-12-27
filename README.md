@@ -8,6 +8,42 @@ Give a local AI agent accessibility and whole-desktop tools over a single MCP st
 Start with a blank document and ask the agent to inspect the screen, type a sentence and check the result.
 No separate network service or API key is required by this server.
 
+## Architecture
+
+```mermaid
+flowchart TB
+    Client["AI Agent Harness / MCP Client\n(Antigravity, OpenCode, VS Code, Cline)"]
+    Server["Unified MCP Server\nSources/full_server.py (local stdio)"]
+    Status["Health & Degraded Status\ndesktop_backend_status (1 tool)"]
+
+    subgraph DesktopBackend["Whole-Desktop Backend (6 tools)"]
+        MacDesk["macOS: Sources/main.swift\n(ScreenCaptureKit, CGEvent)"]
+        WinDesk["Windows: Sources/desktop.py + windows_backend.py\n(mss, Win32 SendInput)"]
+        LinX11["Linux X11: Sources/desktop.py + ubuntu_backend.py\n(mss, xdotool, wmctrl)"]
+        LinWay["Linux Wayland (Experimental): wayland_backend.py\n(XDG Desktop Portal, PipeWire/GStreamer)"]
+    end
+
+    subgraph A11yBackend["Accessibility Backend — Sources/accessibility.py (8 tools)"]
+        MacA11y["macOS: accessibility_mac.py\n(AXUIElement)"]
+        WinA11y["Windows: accessibility_windows.py\n(UI Automation / pywinauto)"]
+        LinA11y["Linux: accessibility_linux.py\n(AT-SPI2)"]
+    end
+
+    subgraph RecBackend["Optional Local Recording — Sources/recording.py (3 tools, opt-in)"]
+        FFmpeg["Local FFmpeg (--recordings-dir, consent: true)\nmacOS avfoundation / Windows gdigrab / Linux x11grab"]
+        MP4["Local MP4 File\n(video only, no audio)"]
+    end
+
+    Client <-->|"MCP JSON-RPC over stdio\n(no HTTP server / no open ports)"| Server
+    Server --> Status
+    Server <-->|"stdio child process"| DesktopBackend
+    Server <-->|"stdio child process"| A11yBackend
+    Server -->|"optional subprocess"| FFmpeg
+    FFmpeg --> MP4
+```
+
+If either the whole-desktop backend or the accessibility backend fails to initialize, `Sources/full_server.py` continues serving the healthy backend and reports the status via `desktop_backend_status`.
+
 ## Which harnesses lack built-in desktop control?
 
 Documentation reviewed **2026-12-27**. The following official tool lists describe narrower capabilities.
@@ -185,11 +221,11 @@ Every row below distinguishes **verified** checks from **unverified** items. No 
 | --- | --- | --- | --- | --- |
 | MCP stdio handshake, 15-tool discovery & routing (`Tests/full_server.py`) | Verified (CI & local) | Verified (CI) | Verified (CI) | Unverified live |
 | Partial-backend degraded mode (`Tests/degraded.py`) | Verified (CI & local) | Verified (CI) | Verified (CI) | Unverified live |
-| Accessibility status & app search (`accessibility_status`, `accessibility_apps`) | Verified (local; AX permission `false`) | Verified (`accessibility_status` in CI); app launch unverified | Verified (`accessibility_status` in CI); app launch unverified | Unverified live |
-| Accessibility tree, control invoke & Japanese `set_value` on blank window | Unverified (requires AX permission) | Unverified live UIA action (unit-tested in `Tests/accessibility.py`) | Verified (`Tests/atspi_gui.py` in CI: tree, `"みかん"`, button invoke) | Unverified live |
-| Window discovery, focus, screen capture, click, ASCII typing & key on blank window | Unverified (requires Screen Recording & AX permission) | Verified (`Tests/gui.py` in CI) | Verified (`Tests/gui.py` in CI) | Unverified live (mocked portal in `Tests/portal.py`) |
-| Japanese typing via `desktop_type` & multi-window launch/switching | Unverified | Unverified | Unverified (`set_value` Japanese verified; `desktop_type` Japanese unverified) | Unverified |
-| Screen recording lifecycle (consent, start/stop, cleanup) | Mock-verified (`Tests/recording.py`); live FFmpeg unverified | Mock-verified (`Tests/recording.py`); live FFmpeg unverified | Mock-verified (`Tests/recording.py`); live FFmpeg unverified | Not supported (X11 required) |
+| Accessibility status & app search (`accessibility_status`, `accessibility_apps`) | Verified (live Antigravity: AX `authorized: true`, app search verified) | Verified (`accessibility_status` in CI); app launch unverified | Verified (`accessibility_status` in CI); app launch unverified | Unverified live |
+| Accessibility tree, control invoke & Japanese `set_value` on blank window | Verified (live macOS Cocoa test window: tree, Japanese `set_value`, `AXPress`) | Unverified live UIA action (unit-tested in `Tests/accessibility.py`) | Verified (`Tests/atspi_gui.py` in CI: tree, `"みかん"`, button invoke) | Unverified live |
+| Window discovery, focus, screen capture, click, ASCII typing & key on blank window | Capture & click verified live on macOS; `desktop_type`/`desktop_key` unverified live | Verified (`Tests/gui.py` in CI) | Verified (`Tests/gui.py` in CI) | Unverified live (mocked portal in `Tests/portal.py`) |
+| Japanese typing via `desktop_type` & multi-window launch/switching | Unverified (`set_value` Japanese verified; `desktop_type` Japanese unverified) | Unverified | Unverified (`set_value` Japanese verified; `desktop_type` Japanese unverified) | Unverified |
+| Screen recording lifecycle (consent, start/stop, cleanup) | Verified live on macOS (FFmpeg `avfoundation` H.264 MP4) & mocked (`Tests/recording.py`) | Mock-verified (`Tests/recording.py`); live FFmpeg unverified | Mock-verified (`Tests/recording.py`); live FFmpeg unverified | Not supported (X11 required) |
 | Multi-monitor, background arbitrary key input, post-recording editing, real-world latency/success-rate benchmark | Unverified | Unverified | Unverified | Unverified |
 
 ## Development and removal
