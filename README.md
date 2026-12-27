@@ -1,6 +1,6 @@
 # Native Computer Use MCP
 
-![Native Computer Use MCP with accessibility tools for macOS, Windows and Linux](assets/desktop-control.png)
+![Native Computer Use MCP with accessibility tools for macOS, Windows and Linux](assets/native-computer-use-mcp.png)
 
 [Setup examples](CLIENTS.md) · [Security](SECURITY.md) · [MIT](LICENSE)
 
