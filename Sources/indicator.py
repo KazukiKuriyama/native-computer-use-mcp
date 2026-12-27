@@ -78,7 +78,8 @@ class Indicator:
         if not self.enabled or self.process is None or self.process.stdin is None:
             return
         try:
-            data = (json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8")
+            # ASCII-only JSON avoids mojibake when the child's stdin uses a legacy code page.
+            data = (json.dumps(payload, ensure_ascii=True) + "\n").encode("ascii")
             await self.process.stdin.send(data)
         except Exception:
             pass
@@ -169,9 +170,9 @@ def _run_tk_overlay():
             hide_job[0] = root.after(1800, root.withdraw)
 
     def reader():
-        for raw in sys.stdin:
+        for raw in sys.stdin.buffer:
             try:
-                msg = json.loads(raw)
+                msg = json.loads(raw.decode("utf-8", errors="replace"))
             except ValueError:
                 continue
             root.after(0, on_message, msg)
