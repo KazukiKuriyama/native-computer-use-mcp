@@ -85,10 +85,6 @@ jobs:
           test "$(gh api "repos/$repo/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"
           status=$(gh api "repos/$repo/compare/$GITHUB_SHA...main" --jq .status)
           [[ "$status" == identical || "$status" == ahead ]]
-          if gh release view "$TAG" --repo "$repo" >/dev/null 2>&1; then
-            echo "Release already exists."
-            exit 0
-          fi
           mkdir -p dist
           prefix="native-computer-use-mcp-$TAG"
           git archive --format=tar.gz --prefix="$prefix/" HEAD -o "dist/$prefix.tar.gz"
@@ -96,7 +92,10 @@ jobs:
           cp Scripts/install.sh dist/install.sh
           cp Scripts/install.ps1 dist/install.ps1
           (cd dist && sha256sum "$prefix.tar.gz" "$prefix.zip" install.sh install.ps1 > SHA256SUMS.txt)
-          gh release create "$TAG" --repo "$repo" --verify-tag \
-            --title "Native Computer Use MCP $TAG" --generate-notes \
-            --notes "Release for macOS, Windows and Linux with SHA256-verified installers. [Installation](https://github.com/$repo/blob/$TAG/README.md#install) · [Client examples](https://github.com/$repo/blob/$TAG/CLIENTS.md)" \
+          if ! gh release view "$TAG" --repo "$repo" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "$repo" --verify-tag \
+              --title "Native Computer Use MCP $TAG" --generate-notes \
+              --notes "Release for macOS, Windows and Linux with SHA256-verified installers. [Installation](https://github.com/$repo/blob/$TAG/README.md#install) · [Client examples](https://github.com/$repo/blob/$TAG/CLIENTS.md)"
+          fi
+          gh release upload "$TAG" --repo "$repo" --clobber \
             "dist/$prefix.tar.gz" "dist/$prefix.zip" dist/SHA256SUMS.txt dist/install.sh dist/install.ps1
