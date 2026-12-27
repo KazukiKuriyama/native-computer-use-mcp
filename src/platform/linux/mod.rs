@@ -207,7 +207,7 @@ impl LinuxDesktop {
         let send_motion = |x: i16, y: i16| -> Result<(), String> {
             let ev = MotionNotifyEvent {
                 response_type: x11rb::protocol::xproto::MOTION_NOTIFY_EVENT,
-                detail: 0,
+                detail: x11rb::protocol::xproto::Motion::NORMAL,
                 sequence: 0,
                 time: 0,
                 root: self.root,
