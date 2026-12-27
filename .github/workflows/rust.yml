@@ -58,3 +58,52 @@ jobs:
         with:
           name: ${{ matrix.asset }}
           path: dist/${{ matrix.asset }}
+
+  release-rust:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
+    needs: [build-and-test]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency: release-rust-${{ github.ref }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Compute checksums and publish single-binary assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          repo="$GITHUB_REPOSITORY"
+          cp Scripts/install-binary.sh dist/install-binary.sh
+          cp Scripts/install-binary.ps1 dist/install-binary.ps1
+          (
+            cd dist
+            sha256sum \
+              native-computer-use-mcp-x86_64-pc-windows-msvc.exe \
+              native-computer-use-mcp-aarch64-apple-darwin \
+              native-computer-use-mcp-x86_64-unknown-linux-gnu \
+              install-binary.sh \
+              install-binary.ps1 \
+              > SHA256SUMS-rust.txt
+          )
+          if ! gh release view "$TAG" --repo "$repo" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "$repo" --verify-tag \
+              --title "Native Computer Use MCP $TAG" --generate-notes
+          fi
+          gh release upload "$TAG" --repo "$repo" --clobber \
+            dist/native-computer-use-mcp-x86_64-pc-windows-msvc.exe \
+            dist/native-computer-use-mcp-aarch64-apple-darwin \
+            dist/native-computer-use-mcp-x86_64-unknown-linux-gnu \
+            dist/install-binary.sh \
+            dist/install-binary.ps1 \
+            dist/SHA256SUMS-rust.txt

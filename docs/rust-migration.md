@@ -12,7 +12,7 @@ so humans can keep using the computer uninterrupted.
 | Phase 2 | Windows native backend: Win32 `SendInput`/GDI/`EnumWindows`, background `window_*` (`PrintWindow` + `PostMessage`), human-first idle guard + cursor restore, `--background-only` mode, COM `IUIAutomation` + `shell:AppsFolder` app discovery, UTF-16 click-through capture-excluded indicator | Done (612 KB `.exe`, 14/14 unit tests, live stdio verified) |
 | Phase 3 | macOS native backend (port `Sources/main.swift` ScreenCaptureKit / `CGEvent` / `AXUIElement` / border indicator) | Pending (CI builds stub cleanly) |
 | Phase 4 | Linux native backend (`x11rb` X11, `zbus` AT-SPI2, `xdg-desktop-portal` Wayland) | Pending (CI builds stub cleanly) |
-| Phase 5 | Release cutover: publish prebuilt single binaries + `SHA256SUMS.txt` from `.github/workflows/rust.yml` | Pending (CI build matrix added) |
+| Phase 5 | Release cutover: publish prebuilt single binaries + `SHA256SUMS-rust.txt` + zero-runtime `install-binary.{sh,ps1}` from `.github/workflows/rust.yml` | Done (ready for next tag) |
 
 ## Dependency Footprint (Windows Release)
 
