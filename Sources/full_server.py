@@ -14,6 +14,7 @@ from mcp.client.stdio import stdio_client
 from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 
+from indicator import Indicator, describe_action
 from recording import Recorder, TOOLS as RECORDING_TOOLS, result, tool
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -112,18 +113,28 @@ def make_server(desktop_binary, recordings_dir=None, accessibility_script=ACCESS
                 health["recording"]["reason"] = "FFmpeg screen capture on Linux requires X11."
             if recordings_dir is not None and not ffmpeg and not wayland:
                 health["recording"]["reason"] = "FFmpeg was not found on PATH."
-            yield entries, anyio.Lock(), health, recorder, anyio.Lock()
+            if sys.platform == "darwin" and desktop_binary.is_file():
+                indicator_cmd = [str(desktop_binary), "--indicator"]
+            else:
+                indicator_cmd = [sys.executable, str(ROOT / "Sources/indicator.py")]
+            from recording import SAFE_ENV
+            indicator_env = {k: v for k, v in os.environ.items() if k in SAFE_ENV} | env
+            indicator = Indicator(indicator_cmd, indicator_env)
+            await indicator.start()
+            stack.push_async_callback(indicator.close)
+            health["indicator"] = {"enabled": indicator.enabled}
+            yield entries, anyio.Lock(), health, recorder, anyio.Lock(), indicator
 
     server = Server("desktop-control-mcp", version=VERSION, lifespan=lifespan)
 
     @server.list_tools()
     async def list_tools():
-        entries, _, _, _, _ = server.request_context.lifespan_context
+        entries, _, _, _, _, _ = server.request_context.lifespan_context
         return [tool for tool, _ in entries.values()]
 
     @server.call_tool()
     async def call_tool(name, arguments):
-        entries, lock, health, recorder, recording_lock = server.request_context.lifespan_context
+        entries, lock, health, recorder, recording_lock, indicator = server.request_context.lifespan_context
         arguments = arguments or {}
         if name == "desktop_backend_status":
             return result(health)
@@ -135,8 +146,15 @@ def make_server(desktop_binary, recordings_dir=None, accessibility_script=ACCESS
         if recorder is not None and backend is None:
             async with recording_lock:
                 return await recorder.call(name, arguments)
+        label = describe_action(name, arguments)
         async with lock:
-            return await backend.call_tool(name, arguments)
+            if label:
+                await indicator.show(label)
+            try:
+                return await backend.call_tool(name, arguments)
+            finally:
+                if label:
+                    await indicator.idle()
 
     return server
 

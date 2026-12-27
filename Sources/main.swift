@@ -283,6 +283,134 @@ func run(_ name: String, _ a: Obj) async throws -> [Obj] {
   }
   return [msg("Sent. Front: " + front())]
 }
+// Visual overlay mode: `desktop-control-mcp --indicator`
+final class IndicatorOverlayView: NSView {
+  var labelText: String = "AI Controlling Desktop" {
+    didSet { needsDisplay = true }
+  }
+
+  override func draw(_ dirtyRect: NSRect) {
+    NSColor.clear.setFill()
+    dirtyRect.fill()
+
+    // Outer glowing border around the display
+    let borderRect = bounds.insetBy(dx: 2, dy: 2)
+    let outerGlow = NSBezierPath(rect: bounds.insetBy(dx: 4, dy: 4))
+    outerGlow.lineWidth = 8
+    NSColor(calibratedRed: 0.16, green: 0.62, blue: 1.0, alpha: 0.25).setStroke()
+    outerGlow.stroke()
+
+    let borderPath = NSBezierPath(rect: borderRect)
+    borderPath.lineWidth = 4
+    NSColor(calibratedRed: 0.18, green: 0.68, blue: 1.0, alpha: 0.92).setStroke()
+    borderPath.stroke()
+
+    // Top-center floating pill badge (Claude / Codex style)
+    let font = NSFont.systemFont(ofSize: 13, weight: .semibold)
+    let attrs: [NSAttributedString.Key: Any] = [
+      .font: font,
+      .foregroundColor: NSColor.white,
+    ]
+    let text = NSAttributedString(string: labelText, attributes: attrs)
+    let textSize = text.size()
+    let pillHeight: CGFloat = 34
+    let dotDiameter: CGFloat = 9
+    let padX: CGFloat = 16
+    let gap: CGFloat = 9
+    let pillWidth = padX + dotDiameter + gap + ceil(textSize.width) + padX
+    let topOffset: CGFloat = 44
+    let pillRect = NSRect(
+      x: (bounds.width - pillWidth) / 2,
+      y: bounds.height - topOffset - pillHeight,
+      width: pillWidth,
+      height: pillHeight
+    )
+
+    let pillPath = NSBezierPath(roundedRect: pillRect, xRadius: pillHeight / 2, yRadius: pillHeight / 2)
+    NSColor(calibratedWhite: 0.08, alpha: 0.88).setFill()
+    pillPath.fill()
+    pillPath.lineWidth = 1.5
+    NSColor(calibratedRed: 0.22, green: 0.72, blue: 1.0, alpha: 0.9).setStroke()
+    pillPath.stroke()
+
+    let dotRect = NSRect(
+      x: pillRect.minX + padX,
+      y: pillRect.midY - dotDiameter / 2,
+      width: dotDiameter,
+      height: dotDiameter
+    )
+    NSColor(calibratedRed: 0.25, green: 0.78, blue: 1.0, alpha: 1.0).setFill()
+    NSBezierPath(ovalIn: dotRect).fill()
+
+    let textPoint = NSPoint(
+      x: dotRect.maxX + gap,
+      y: pillRect.midY - textSize.height / 2
+    )
+    text.draw(at: textPoint)
+  }
+}
+
+func runIndicator() -> Never {
+  let app = NSApplication.shared
+  app.setActivationPolicy(.accessory)
+
+  let screenFrame = NSScreen.main?.frame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+  let window = NSWindow(
+    contentRect: screenFrame,
+    styleMask: .borderless,
+    backing: .buffered,
+    defer: false
+  )
+  window.isOpaque = false
+  window.backgroundColor = .clear
+  window.hasShadow = false
+  window.ignoresMouseEvents = true
+  window.level = .screenSaver
+  window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+  window.sharingType = .none
+
+  let view = IndicatorOverlayView(frame: NSRect(origin: .zero, size: screenFrame.size))
+  window.contentView = view
+
+  var hideWorkItem: DispatchWorkItem?
+
+  DispatchQueue.global(qos: .userInteractive).async {
+    while let line = readLine() {
+      guard let data = line.data(using: .utf8),
+        let msg = try? JSONSerialization.jsonObject(with: data) as? Obj
+      else { continue }
+      let active = msg["active"] as? Bool ?? false
+      let label = msg["label"] as? String ?? "AI Controlling Desktop"
+      DispatchQueue.main.async {
+        hideWorkItem?.cancel()
+        hideWorkItem = nil
+        if active {
+          if let frame = NSScreen.main?.frame, window.frame != frame {
+            window.setFrame(frame, display: false)
+            view.frame = NSRect(origin: .zero, size: frame.size)
+          }
+          view.labelText = label
+          window.orderFrontRegardless()
+        } else {
+          let work = DispatchWorkItem {
+            window.orderOut(nil)
+          }
+          hideWorkItem = work
+          DispatchQueue.main.asyncAfter(deadline: .now() + 1.8, execute: work)
+        }
+      }
+    }
+    DispatchQueue.main.async { exit(0) }
+  }
+
+  app.run()
+  exit(0)
+}
+
+if CommandLine.arguments.contains("--indicator") {
+  runIndicator()
+}
+
 // Serialize calls so a mouse event always uses the last successful capture.
 Task.detached {
   while let line = readLine() {

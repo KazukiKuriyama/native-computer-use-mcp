@@ -29,6 +29,10 @@ flowchart LR
 
 If either the whole-desktop backend or the accessibility backend fails to initialize, `Sources/full_server.py` continues serving the healthy backend and reports the status via `desktop_backend_status`.
 
+### Visual control indicator
+
+While the agent is executing desktop or accessibility actions, the server shows a click-through on-screen indicator (on macOS, a glowing cyan screen border and a top-center `AI Controlling Desktop` pill badge excluded from screenshots; on Windows/Linux, a compact top-center status banner) and automatically hides it after actions finish. Set `DESKTOP_CONTROL_NO_INDICATOR=1` to disable it.
+
 ## Which harnesses lack built-in desktop control?
 
 Documentation reviewed **2026-12-27**. The following official tool lists describe narrower capabilities.
