@@ -2,7 +2,7 @@ use serde_json::Value;
 
 use crate::core::{
     AccessibilityBackend, AppInfo, DesktopBackend, DisplayInfo, IndicatorBackend, MouseAction,
-    RgbaImage, TreeNode, WindowInfo,
+    RgbImage, TreeNode, WindowInfo,
 };
 
 const DESKTOP_MSG: &str = "Whole-desktop backend is not yet ported to Rust for this OS.";
@@ -29,4 +29,4 @@ pub fn create_indicator(_enabled: bool) -> Box<dyn IndicatorBackend> {
 
 // Keep the trait imports referenced on platforms without a backend yet.
 #[allow(dead_code)]
-fn _assert_types(_: DisplayInfo, _: MouseAction, _: RgbaImage, _: TreeNode, _: WindowInfo, _: AppInfo, _: Value) {}
+fn _assert_types(_: DisplayInfo, _: MouseAction, _: RgbImage, _: TreeNode, _: WindowInfo, _: AppInfo, _: Value) {}

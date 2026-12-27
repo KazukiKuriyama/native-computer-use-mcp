@@ -14,7 +14,7 @@ use crate::core::recording::{Recorder, find_ffmpeg};
 use crate::core::state::{CapturedFrame, SessionState, random_id, validate_text_input};
 use crate::core::{
     AccessibilityBackend, BackendHealthEntry, BackendStatus, DesktopBackend, DisplayInfo,
-    IndicatorBackend, IndicatorHealth, MouseAction, RecordingHealth, RgbaImage, ServerConfig,
+    IndicatorBackend, IndicatorHealth, MouseAction, RecordingHealth, RgbImage, ServerConfig,
 };
 use crate::platform;
 
@@ -473,10 +473,9 @@ fn parse_mouse(args: &Value, frame: &CapturedFrame) -> Result<(MouseAction, (i32
     Ok((action, start))
 }
 
-fn encode_jpeg(raw: RgbaImage) -> Result<(Vec<u8>, u32, u32), String> {
-    let img = image::RgbaImage::from_raw(raw.width, raw.height, raw.pixels)
+fn encode_jpeg(raw: RgbImage) -> Result<(Vec<u8>, u32, u32), String> {
+    let rgb = image::RgbImage::from_raw(raw.width, raw.height, raw.pixels)
         .ok_or_else(|| "Captured image buffer size mismatch".to_string())?;
-    let rgb = image::DynamicImage::ImageRgba8(img).to_rgb8();
     let resized = if rgb.width() > MAX_IMAGE_WIDTH {
         let new_h = ((rgb.height() as u64 * MAX_IMAGE_WIDTH as u64) / rgb.width() as u64).max(1) as u32;
         image::imageops::resize(&rgb, MAX_IMAGE_WIDTH, new_h, FilterType::Triangle)
@@ -484,7 +483,7 @@ fn encode_jpeg(raw: RgbaImage) -> Result<(Vec<u8>, u32, u32), String> {
         rgb
     };
     let (w, h) = (resized.width(), resized.height());
-    let mut bytes = Vec::new();
+    let mut bytes = Vec::with_capacity(256 * 1024);
     JpegEncoder::new_with_quality(Cursor::new(&mut bytes), 86)
         .write_image(resized.as_raw(), w, h, image::ExtendedColorType::Rgb8)
         .map_err(|e| format!("JPEG encode failed: {e}"))?;

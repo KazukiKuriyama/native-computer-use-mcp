@@ -19,7 +19,7 @@ use x11rb::rust_connection::RustConnection;
 use crate::core::state::random_id;
 use crate::core::{
     AccessibilityBackend, AppInfo, DesktopBackend, DisplayInfo, IndicatorBackend, MouseAction,
-    RgbaImage, TreeNode, WindowInfo,
+    RgbImage, TreeNode, WindowInfo,
 };
 
 struct NoopIndicator;
@@ -139,25 +139,24 @@ impl LinuxDesktop {
         reply.value32()?.next().filter(|&w| w != 0)
     }
 
-    fn grab_window(&self, win: Window, x: i16, y: i16, w: u16, h: u16) -> Result<RgbaImage, String> {
+    fn grab_window(&self, win: Window, x: i16, y: i16, w: u16, h: u16) -> Result<RgbImage, String> {
         let reply: GetImageReply = self
             .conn
             .get_image(ImageFormat::Z_PIXMAP, win, x, y, w, h, !0)
             .map_err(|e| format!("X11 capture failed: {e}"))?
             .reply()
             .map_err(|e| format!("X11 capture reply failed: {e}"))?;
-        let expected = (w as usize) * (h as usize) * 4;
-        if reply.data.len() < expected {
+        let pixel_count = (w as usize) * (h as usize);
+        if reply.data.len() < pixel_count * 4 {
             return Err("Unexpected X11 image buffer size.".to_string());
         }
-        let mut pixels = vec![0u8; expected];
-        for i in (0..expected).step_by(4) {
-            pixels[i] = reply.data[i + 2];
-            pixels[i + 1] = reply.data[i + 1];
-            pixels[i + 2] = reply.data[i];
-            pixels[i + 3] = 255;
+        let mut pixels = vec![0u8; pixel_count * 3];
+        for (src, dst) in reply.data.chunks_exact(4).zip(pixels.chunks_exact_mut(3)) {
+            dst[0] = src[2];
+            dst[1] = src[1];
+            dst[2] = src[0];
         }
-        Ok(RgbaImage {
+        Ok(RgbImage {
             width: w as u32,
             height: h as u32,
             pixels,
@@ -328,7 +327,7 @@ impl DesktopBackend for LinuxDesktop {
         Ok(self.active_window().map(|w| self.window_title(w)).unwrap_or_default())
     }
 
-    fn capture(&mut self, display: &DisplayInfo) -> Result<RgbaImage, String> {
+    fn capture(&mut self, display: &DisplayInfo) -> Result<RgbImage, String> {
         self.grab_window(
             self.root,
             display.left as i16,
@@ -436,7 +435,7 @@ impl DesktopBackend for LinuxDesktop {
         self.window_geom(self.resolve(id)?)
     }
 
-    fn window_capture(&mut self, id: &str) -> Result<(RgbaImage, DisplayInfo), String> {
+    fn window_capture(&mut self, id: &str) -> Result<(RgbImage, DisplayInfo), String> {
         let win = self.resolve(id)?;
         let rect = self.window_geom(win)?;
         let img = self.grab_window(win, 0, 0, rect.width as u16, rect.height as u16)?;

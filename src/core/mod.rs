@@ -23,9 +23,10 @@ pub struct DisplayInfo {
 }
 
 #[derive(Debug, Clone)]
-pub struct RgbaImage {
+pub struct RgbImage {
     pub width: u32,
     pub height: u32,
+    /// Packed 3-byte RGB pixels (skips alpha channel to cut capture memory/copy overhead).
     pub pixels: Vec<u8>,
 }
 
@@ -95,7 +96,7 @@ pub trait DesktopBackend {
     fn status(&mut self, request: bool) -> Result<String, String>;
     fn displays(&mut self) -> Result<Vec<DisplayInfo>, String>;
     fn front(&mut self) -> Result<String, String>;
-    fn capture(&mut self, display: &DisplayInfo) -> Result<RgbaImage, String>;
+    fn capture(&mut self, display: &DisplayInfo) -> Result<RgbImage, String>;
     fn focus(&mut self, title: &str) -> Result<(), String>;
     fn mouse(&mut self, action: MouseAction, start: (i32, i32)) -> Result<(), String>;
     fn type_text(&mut self, text: &str) -> Result<(), String>;
@@ -109,7 +110,7 @@ pub trait DesktopBackend {
     fn window_rect(&mut self, _id: &str) -> Result<DisplayInfo, String> {
         Err(BACKGROUND_UNSUPPORTED.to_string())
     }
-    fn window_capture(&mut self, _id: &str) -> Result<(RgbaImage, DisplayInfo), String> {
+    fn window_capture(&mut self, _id: &str) -> Result<(RgbImage, DisplayInfo), String> {
         Err(BACKGROUND_UNSUPPORTED.to_string())
     }
     fn window_mouse(&mut self, _id: &str, _action: MouseAction, _start: (i32, i32)) -> Result<(), String> {

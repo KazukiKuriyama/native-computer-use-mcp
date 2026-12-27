@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use crate::core::state::random_id;
 use crate::core::{
     AccessibilityBackend, AppInfo, DesktopBackend, DisplayInfo, IndicatorBackend, MouseAction,
-    RgbaImage, TreeNode, WindowInfo,
+    RgbImage, TreeNode, WindowInfo,
 };
 
 #[repr(C)]
@@ -246,7 +246,7 @@ fn list_cg_windows() -> Vec<MacWindowRef> {
     out
 }
 
-unsafe fn cg_image_to_rgba(image: CGImageRef) -> Result<RgbaImage, String> {
+unsafe fn cg_image_to_rgb(image: CGImageRef) -> Result<RgbImage, String> {
     if image.is_null() {
         return Err("Screen capture failed. Grant Screen Recording permission in System Settings.".to_string());
     }
@@ -267,19 +267,18 @@ unsafe fn cg_image_to_rgba(image: CGImageRef) -> Result<RgbaImage, String> {
     let len = unsafe { CFDataGetLength(data) } as usize;
     let slice = unsafe { std::slice::from_raw_parts(ptr, len) };
 
-    let mut pixels = vec![0u8; width * height * 4];
+    let mut pixels = vec![0u8; width * height * 3];
     for y in 0..height {
         let src_row = y * bpr;
-        let dst_row = y * width * 4;
+        let dst_row = y * width * 3;
         for x in 0..width {
             let s = src_row + x * 4;
-            let d = dst_row + x * 4;
+            let d = dst_row + x * 3;
             if s + 3 < slice.len() {
                 // CoreGraphics returns BGRA bytes on little-endian Apple Silicon / Intel.
                 pixels[d] = slice[s + 2];
                 pixels[d + 1] = slice[s + 1];
                 pixels[d + 2] = slice[s];
-                pixels[d + 3] = 255;
             }
         }
     }
@@ -287,7 +286,7 @@ unsafe fn cg_image_to_rgba(image: CGImageRef) -> Result<RgbaImage, String> {
         CFRelease(data);
         CGImageRelease(image);
     }
-    Ok(RgbaImage {
+    Ok(RgbImage {
         width: width as u32,
         height: height as u32,
         pixels,
@@ -420,7 +419,7 @@ impl DesktopBackend for MacDesktop {
         Ok(list_cg_windows().into_iter().next().map(|w| w.title).unwrap_or_default())
     }
 
-    fn capture(&mut self, display: &DisplayInfo) -> Result<RgbaImage, String> {
+    fn capture(&mut self, display: &DisplayInfo) -> Result<RgbImage, String> {
         let mut ids = [0u32; 16];
         let mut count = 0u32;
         unsafe { CGGetActiveDisplayList(ids.len() as u32, ids.as_mut_ptr(), &mut count) };
@@ -433,7 +432,7 @@ impl DesktopBackend for MacDesktop {
             })
             .unwrap_or_else(|| ids[0]);
         let img = unsafe { CGDisplayCreateImage(target_id) };
-        unsafe { cg_image_to_rgba(img) }
+        unsafe { cg_image_to_rgb(img) }
     }
 
     fn focus(&mut self, title: &str) -> Result<(), String> {
@@ -563,7 +562,7 @@ impl DesktopBackend for MacDesktop {
         Ok(DisplayInfo { left: 0, top: 0, width: 1, height: 1 })
     }
 
-    fn window_capture(&mut self, id: &str) -> Result<(RgbaImage, DisplayInfo), String> {
+    fn window_capture(&mut self, id: &str) -> Result<(RgbImage, DisplayInfo), String> {
         let w = self.resolve(id)?;
         let null_rect = CGRect {
             origin: CGPoint { x: 0.0, y: 0.0 },
@@ -577,14 +576,14 @@ impl DesktopBackend for MacDesktop {
                 K_CG_WINDOW_IMAGE_BOUNDS_IGNORE_FRAMING,
             )
         };
-        let rgba = unsafe { cg_image_to_rgba(img)? };
+        let rgb = unsafe { cg_image_to_rgb(img)? };
         let rect = DisplayInfo {
             left: 0,
             top: 0,
-            width: rgba.width as i32,
-            height: rgba.height as i32,
+            width: rgb.width as i32,
+            height: rgb.height as i32,
         };
-        Ok((rgba, rect))
+        Ok((rgb, rect))
     }
 
     fn window_type(&mut self, id: &str, text: &str) -> Result<(), String> {

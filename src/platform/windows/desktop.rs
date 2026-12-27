@@ -37,7 +37,7 @@ use windows::core::BOOL;
 
 use super::wide_to_string;
 use crate::core::state::random_id;
-use crate::core::{DesktopBackend, DisplayInfo, MouseAction, RgbaImage, WindowInfo};
+use crate::core::{DesktopBackend, DisplayInfo, MouseAction, RgbImage, WindowInfo};
 
 /// Foreground input is refused if a human touched the mouse/keyboard this recently.
 const USER_ACTIVE_GRACE_MS: u32 = 1500;
@@ -122,12 +122,14 @@ pub(crate) fn activate_window(hwnd: HWND, error: &str) -> Result<(), String> {
         if GetForegroundWindow() != hwnd && !SetForegroundWindow(hwnd).as_bool() {
             return Err(error.to_string());
         }
-        thread::sleep(Duration::from_millis(120));
-        if GetForegroundWindow() != hwnd {
-            return Err(error.to_string());
+        for _ in 0..12 {
+            if GetForegroundWindow() == hwnd {
+                return Ok(());
+            }
+            thread::sleep(Duration::from_millis(10));
         }
+        Err(error.to_string())
     }
-    Ok(())
 }
 
 /// Milliseconds since the last human (non-injected) input, if any is newer than ours.
@@ -281,8 +283,8 @@ pub(crate) fn parse_key(spec: &str) -> Result<Vec<u16>, String> {
     Ok(mods)
 }
 
-/// Copy a `w` x `h` region into an RGBA buffer using `draw` to fill a memory DC.
-fn grab(w: i32, h: i32, draw: impl FnOnce(HDC, HDC) -> bool) -> Result<RgbaImage, String> {
+/// Copy a `w` x `h` region directly into a packed RGB buffer using `draw` to fill a memory DC.
+fn grab(w: i32, h: i32, draw: impl FnOnce(HDC, HDC) -> bool) -> Result<RgbImage, String> {
     if w <= 0 || h <= 0 {
         return Err("Invalid capture geometry".to_string());
     }
@@ -309,13 +311,14 @@ fn grab(w: i32, h: i32, draw: impl FnOnce(HDC, HDC) -> bool) -> Result<RgbaImage
             },
             ..Default::default()
         };
-        let mut pixels = vec![0u8; (w as usize) * (h as usize) * 4];
+        let pixel_count = (w as usize) * (h as usize);
+        let mut bgra = vec![0u8; pixel_count * 4];
         let lines = GetDIBits(
             mem,
             bitmap,
             0,
             h as u32,
-            Some(pixels.as_mut_ptr() as *mut c_void),
+            Some(bgra.as_mut_ptr() as *mut c_void),
             &mut info,
             DIB_RGB_COLORS,
         );
@@ -329,11 +332,14 @@ fn grab(w: i32, h: i32, draw: impl FnOnce(HDC, HDC) -> bool) -> Result<RgbaImage
         if lines != h {
             return Err("Capture failed to read pixels.".to_string());
         }
-        for px in pixels.chunks_exact_mut(4) {
-            px.swap(0, 2);
-            px[3] = 255;
+        // Compact BGRA -> packed RGB in a single pass, avoiding a separate alpha->RGB copy during JPEG encode.
+        let mut rgb = vec![0u8; pixel_count * 3];
+        for (src, dst) in bgra.chunks_exact(4).zip(rgb.chunks_exact_mut(3)) {
+            dst[0] = src[2];
+            dst[1] = src[1];
+            dst[2] = src[0];
         }
-        Ok(RgbaImage { width: w as u32, height: h as u32, pixels })
+        Ok(RgbImage { width: w as u32, height: h as u32, pixels: rgb })
     }
 }
 
@@ -453,7 +459,7 @@ impl DesktopBackend for WindowsDesktop {
         Ok(window_title(hwnd))
     }
 
-    fn capture(&mut self, display: &DisplayInfo) -> Result<RgbaImage, String> {
+    fn capture(&mut self, display: &DisplayInfo) -> Result<RgbImage, String> {
         let d = display.clone();
         grab(d.width, d.height, |mem, screen| unsafe {
             BitBlt(mem, 0, 0, d.width, d.height, Some(screen), d.left, d.top, SRCCOPY | CAPTUREBLT).is_ok()
@@ -481,7 +487,7 @@ impl DesktopBackend for WindowsDesktop {
 
         let result = (|| {
             move_to(start.0, start.1)?;
-            thread::sleep(Duration::from_millis(40));
+            thread::sleep(Duration::from_millis(10));
             let (right, repeat, end) = match action {
                 MouseAction::Move => return Ok(()),
                 MouseAction::Scroll { lines } => {
@@ -492,23 +498,25 @@ impl DesktopBackend for WindowsDesktop {
                 MouseAction::RightClick => (true, 1, None),
                 MouseAction::Drag { end } => (false, 1, Some(end)),
             };
-            for _ in 0..repeat {
+            for i in 0..repeat {
                 button(right, true)?;
                 let mut drag_result = Ok(());
                 if let Some((ex, ey)) = end {
-                    for step in 1..=12 {
-                        let x = start.0 + (ex - start.0) * step / 12;
-                        let y = start.1 + (ey - start.1) * step / 12;
+                    for step in 1..=8 {
+                        let x = start.0 + (ex - start.0) * step / 8;
+                        let y = start.1 + (ey - start.1) * step / 8;
                         if let Err(e) = move_to(x, y) {
                             drag_result = Err(e);
                             break;
                         }
-                        thread::sleep(Duration::from_millis(15));
+                        thread::sleep(Duration::from_millis(8));
                     }
                 }
                 button(right, false)?;
                 drag_result?;
-                thread::sleep(Duration::from_millis(50));
+                if i + 1 < repeat {
+                    thread::sleep(Duration::from_millis(25));
+                }
             }
             Ok(())
         })();
@@ -524,28 +532,51 @@ impl DesktopBackend for WindowsDesktop {
         ensure_user_idle()?;
         let target = unsafe { GetForegroundWindow() };
         let mut chars = text.chars().peekable();
+        let mut batch: Vec<INPUT> = Vec::with_capacity(64);
         while let Some(mut ch) = chars.next() {
+            if ch == '\r' && chars.peek() == Some(&'\n') {
+                chars.next();
+                ch = '\n';
+            }
+            match ch {
+                '\n' | '\r' => {
+                    batch.push(keyboard(13, false, false));
+                    batch.push(keyboard(13, true, false));
+                }
+                '\t' => {
+                    batch.push(keyboard(9, false, false));
+                    batch.push(keyboard(9, true, false));
+                }
+                _ => {
+                    let mut units = [0u16; 2];
+                    let encoded = ch.encode_utf16(&mut units);
+                    for &u in encoded.iter() {
+                        batch.push(keyboard(u, false, true));
+                    }
+                    for &u in encoded.iter() {
+                        batch.push(keyboard(u, true, true));
+                    }
+                }
+            }
+            if batch.len() >= 60 {
+                if target.0.is_null() || target != unsafe { GetForegroundWindow() } {
+                    return Err("Focus changed".to_string());
+                }
+                if human_input_age_ms().is_some_and(|age| age < USER_ACTIVE_GRACE_MS) {
+                    return Err("Stopped typing because the user started using the computer.".to_string());
+                }
+                send(&batch)?;
+                batch.clear();
+            }
+        }
+        if !batch.is_empty() {
             if target.0.is_null() || target != unsafe { GetForegroundWindow() } {
                 return Err("Focus changed".to_string());
             }
             if human_input_age_ms().is_some_and(|age| age < USER_ACTIVE_GRACE_MS) {
                 return Err("Stopped typing because the user started using the computer.".to_string());
             }
-            if ch == '\r' && chars.peek() == Some(&'\n') {
-                chars.next();
-                ch = '\n';
-            }
-            match ch {
-                '\n' | '\r' => send(&[keyboard(13, false, false), keyboard(13, true, false)])?,
-                '\t' => send(&[keyboard(9, false, false), keyboard(9, true, false)])?,
-                _ => {
-                    let mut units = [0u16; 2];
-                    let encoded = ch.encode_utf16(&mut units);
-                    let mut batch: Vec<INPUT> = encoded.iter().map(|&u| keyboard(u, false, true)).collect();
-                    batch.extend(encoded.iter().map(|&u| keyboard(u, true, true)));
-                    send(&batch)?;
-                }
-            }
+            send(&batch)?;
         }
         Ok(())
     }
@@ -580,7 +611,7 @@ impl DesktopBackend for WindowsDesktop {
         rect_of(self.resolve(id)?)
     }
 
-    fn window_capture(&mut self, id: &str) -> Result<(RgbaImage, DisplayInfo), String> {
+    fn window_capture(&mut self, id: &str) -> Result<(RgbImage, DisplayInfo), String> {
         let hwnd = self.resolve(id)?;
         if unsafe { IsIconic(hwnd) }.as_bool() {
             return Err(
@@ -624,11 +655,11 @@ impl DesktopBackend for WindowsDesktop {
             }
             MouseAction::Drag { end } => {
                 post(target, WM_LBUTTONDOWN, MK_LBUTTON, lp)?;
-                for step in 1..=12 {
-                    let x = start.0 + (end.0 - start.0) * step / 12;
-                    let y = start.1 + (end.1 - start.1) * step / 12;
+                for step in 1..=8 {
+                    let x = start.0 + (end.0 - start.0) * step / 8;
+                    let y = start.1 + (end.1 - start.1) * step / 8;
                     post(target, WM_MOUSEMOVE, MK_LBUTTON, at((x, y)))?;
-                    thread::sleep(Duration::from_millis(15));
+                    thread::sleep(Duration::from_millis(6));
                 }
                 post(target, WM_LBUTTONUP, 0, at(end))?;
             }
