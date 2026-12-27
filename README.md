@@ -1,6 +1,6 @@
-# Desktop Control MCP
+# Native Computer Use MCP
 
-![Desktop Control MCP with accessibility tools for macOS, Windows and Linux](assets/desktop-control.png)
+![Native Computer Use MCP with accessibility tools for macOS, Windows and Linux](assets/desktop-control.png)
 
 [Setup examples](CLIENTS.md) · [Security](SECURITY.md) · [MIT](LICENSE)
 
@@ -141,6 +141,8 @@ then open a blank document on the target desktop and try this prompt.
 
 ## Tools
 
+### Whole-desktop tools
+
 | Tool | Arguments and behavior |
 | --- | --- |
 | `desktop_status` | Check session or permissions and list available apps or windows where supported. Optional `request` defaults to false. |
@@ -149,14 +151,51 @@ then open a blank document on the target desktop and try this prompt.
 | `desktop_mouse` | `action` is `move`, `click`, `double_click`, `right_click`, `drag` or `scroll`. Supply integer `x`, `y`. Drag needs `endX`, `endY`. Scroll needs `lines` (1–100, use negative for down). |
 | `desktop_type` | Unicode `text` up to 4096 UTF-16 units. Input methods, keyboard layouts and apps may change the result. |
 | `desktop_key` | `key` such as `ctrl+s`, `cmd+shift+p`, `enter` or `left`. Use platform shortcuts. |
+| `desktop_backend_status` | Report initialization state of the desktop, accessibility, and recording backends. |
+
+### Accessibility tools
+
+| Tool | Arguments and behavior |
+| --- | --- |
+| `accessibility_status` | Check the OS accessibility interface (AX / UI Automation / AT-SPI) and permission. |
+| `accessibility_windows` | List accessible windows and return session-scoped IDs. |
+| `accessibility_activate` | Bring a listed `window` to the foreground. |
+| `accessibility_apps` | Search installed applications by `query`. |
+| `accessibility_launch` | Launch an `app` ID returned by `accessibility_apps`. |
+| `accessibility_tree` | Read control names, roles, and actions for a `window`, returning a `snapshot` token. |
+| `accessibility_invoke` | Invoke an `action` on `element` in the latest `snapshot`. |
+| `accessibility_set_value` | Set a string or numeric `value` on `element` in the latest `snapshot` without moving the pointer. |
+
+### Optional recording tools (`--recordings-dir`)
+
+| Tool | Arguments and behavior |
+| --- | --- |
+| `desktop_record_start` | Start local FFmpeg screen recording (requires `consent: true`, optional `fps` 1–60). |
+| `desktop_record_status` | Show recording state, exit code, and local output path. |
+| `desktop_record_stop` | Stop and finalize the active local recording. |
 
 Mouse coordinates start at the top left of the last screenshot in this connection.
-Capture again after changes. Python backends expire mouse coordinates after 60 seconds.
+Capture again after changes. Coordinates expire after 60 seconds.
+
+## Verification status by use case
+
+Every row below distinguishes **verified** checks from **unverified** items. No claim is made of universal superiority across all workflows.
+
+| Use case / capability | macOS | Windows | Linux (Ubuntu 24.04 CI / X11) | Linux (Wayland) |
+| --- | --- | --- | --- | --- |
+| MCP stdio handshake, 15-tool discovery & routing (`Tests/full_server.py`) | Verified (CI & local) | Verified (CI) | Verified (CI) | Unverified live |
+| Partial-backend degraded mode (`Tests/degraded.py`) | Verified (CI & local) | Verified (CI) | Verified (CI) | Unverified live |
+| Accessibility status & app search (`accessibility_status`, `accessibility_apps`) | Verified (local; AX permission `false`) | Verified (`accessibility_status` in CI); app launch unverified | Verified (`accessibility_status` in CI); app launch unverified | Unverified live |
+| Accessibility tree, control invoke & Japanese `set_value` on blank window | Unverified (requires AX permission) | Unverified live UIA action (unit-tested in `Tests/accessibility.py`) | Verified (`Tests/atspi_gui.py` in CI: tree, `"みかん"`, button invoke) | Unverified live |
+| Window discovery, focus, screen capture, click, ASCII typing & key on blank window | Unverified (requires Screen Recording & AX permission) | Verified (`Tests/gui.py` in CI) | Verified (`Tests/gui.py` in CI) | Unverified live (mocked portal in `Tests/portal.py`) |
+| Japanese typing via `desktop_type` & multi-window launch/switching | Unverified | Unverified | Unverified (`set_value` Japanese verified; `desktop_type` Japanese unverified) | Unverified |
+| Screen recording lifecycle (consent, start/stop, cleanup) | Mock-verified (`Tests/recording.py`); live FFmpeg unverified | Mock-verified (`Tests/recording.py`); live FFmpeg unverified | Mock-verified (`Tests/recording.py`); live FFmpeg unverified | Not supported (X11 required) |
+| Multi-monitor, background arbitrary key input, post-recording editing, real-world latency/success-rate benchmark | Unverified | Unverified | Unverified | Unverified |
 
 ## Development and removal
 
 [CI](https://github.com/KazukiKuriyama/native-computer-use-mcp/actions) checks MCP communication on all
-three platforms and exercises capture, clicks, typing and a key in isolated Windows and X11 sessions.
+three platforms and exercises capture, clicks, typing, keys, and AT-SPI accessibility actions in isolated Windows and Linux X11 sessions.
 See [contributing](CONTRIBUTING.md) and the [code of conduct](CODE_OF_CONDUCT.md).
 To uninstall, remove the client entry, restart the client, remove the installed binary or virtual
 environment and review any OS permissions you granted. This is an independent project.
