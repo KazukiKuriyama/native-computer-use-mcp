@@ -10,9 +10,8 @@ use serde_json::{Value, json};
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{
     Atom, AtomEnum, ButtonPressEvent, ButtonReleaseEvent, ClientMessageEvent, ConnectionExt,
-    EVENT_MASK_BUTTON_PRESS, EVENT_MASK_BUTTON_RELEASE, EVENT_MASK_KEY_PRESS,
-    EVENT_MASK_KEY_RELEASE, EVENT_MASK_POINTER_MOTION, EventMask, GetImageReply, ImageFormat,
-    KeyPressEvent, KeyReleaseEvent, MotionNotifyEvent, SendEventDestination, Window,
+    EventMask, GetImageReply, ImageFormat, KeyButMask, KeyPressEvent, KeyReleaseEvent,
+    MotionNotifyEvent, Window,
 };
 use x11rb::protocol::xtest::ConnectionExt as XTestExt;
 use x11rb::rust_connection::RustConnection;
@@ -218,11 +217,11 @@ impl LinuxDesktop {
                 root_y: y + rect.top as i16,
                 event_x: x,
                 event_y: y,
-                state: 0u16.into(),
+                state: KeyButMask::default(),
                 same_screen: true,
             };
             self.conn
-                .send_event(false, win, EventMask::from(EVENT_MASK_POINTER_MOTION), ev)
+                .send_event(false, win, EventMask::POINTER_MOTION, ev)
                 .map_err(|e| format!("SendEvent motion failed: {e}"))?;
             Ok(())
         };
@@ -240,11 +239,11 @@ impl LinuxDesktop {
                     root_y: y + rect.top as i16,
                     event_x: x,
                     event_y: y,
-                    state: 0u16.into(),
+                    state: KeyButMask::default(),
                     same_screen: true,
                 };
                 self.conn
-                    .send_event(false, win, EventMask::from(EVENT_MASK_BUTTON_PRESS), ev)
+                    .send_event(false, win, EventMask::BUTTON_PRESS, ev)
                     .map_err(|e| format!("SendEvent press failed: {e}"))?;
             } else {
                 let ev = ButtonReleaseEvent {
@@ -259,11 +258,11 @@ impl LinuxDesktop {
                     root_y: y + rect.top as i16,
                     event_x: x,
                     event_y: y,
-                    state: 0u16.into(),
+                    state: KeyButMask::default(),
                     same_screen: true,
                 };
                 self.conn
-                    .send_event(false, win, EventMask::from(EVENT_MASK_BUTTON_RELEASE), ev)
+                    .send_event(false, win, EventMask::BUTTON_RELEASE, ev)
                     .map_err(|e| format!("SendEvent release failed: {e}"))?;
             }
             Ok(())
@@ -463,7 +462,7 @@ impl DesktopBackend for LinuxDesktop {
             root_y: 0,
             event_x: 0,
             event_y: 0,
-            state: 0u16.into(),
+            state: KeyButMask::default(),
             same_screen: true,
         };
         let up = KeyReleaseEvent {
@@ -478,15 +477,14 @@ impl DesktopBackend for LinuxDesktop {
             root_y: 0,
             event_x: 0,
             event_y: 0,
-            state: 0u16.into(),
+            state: KeyButMask::default(),
             same_screen: true,
         };
-        let _ = SendEventDestination::POINTER_WINDOW;
         self.conn
-            .send_event(false, win, EventMask::from(EVENT_MASK_KEY_PRESS), down)
+            .send_event(false, win, EventMask::KEY_PRESS, down)
             .map_err(|e| format!("SendEvent key down failed: {e}"))?;
         self.conn
-            .send_event(false, win, EventMask::from(EVENT_MASK_KEY_RELEASE), up)
+            .send_event(false, win, EventMask::KEY_RELEASE, up)
             .map_err(|e| format!("SendEvent key up failed: {e}"))?;
         self.conn.flush().map_err(|e| format!("X11 flush failed: {e}"))
     }

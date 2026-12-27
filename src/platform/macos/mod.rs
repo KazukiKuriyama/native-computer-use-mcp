@@ -104,15 +104,25 @@ unsafe extern "C" {
 #[link(name = "ApplicationServices", kind = "framework")]
 unsafe extern "C" {
     fn AXIsProcessTrusted() -> bool;
+    fn AXIsProcessTrustedWithOptions(options: CFTypeRef) -> bool;
 }
 
 #[link(name = "CoreFoundation", kind = "framework")]
 unsafe extern "C" {
+    static kCFBooleanTrue: CFTypeRef;
     fn CFRelease(cf: CFTypeRef);
     fn CFDataGetBytePtr(the_data: CFDataRef) -> *const u8;
     fn CFDataGetLength(the_data: CFDataRef) -> isize;
     fn CFArrayGetCount(the_array: CFArrayRef) -> isize;
     fn CFArrayGetValueAtIndex(the_array: CFArrayRef, idx: isize) -> CFTypeRef;
+    fn CFDictionaryCreate(
+        allocator: CFTypeRef,
+        keys: *const CFTypeRef,
+        values: *const CFTypeRef,
+        num_values: isize,
+        key_callbacks: *const c_void,
+        value_callbacks: *const c_void,
+    ) -> CFTypeRef;
     fn CFDictionaryGetValue(the_dict: CFTypeRef, key: CFTypeRef) -> CFTypeRef;
     fn CFStringCreateWithCString(alloc: CFTypeRef, c_str: *const i8, encoding: u32) -> CFStringRef;
     fn CFStringGetLength(the_string: CFStringRef) -> isize;
@@ -352,7 +362,29 @@ impl DesktopBackend for MacDesktop {
                 CGPreflightScreenCaptureAccess()
             }
         };
-        let accessibility = unsafe { AXIsProcessTrusted() };
+        let accessibility = unsafe {
+            if request {
+                let key = cf_key("AXTrustedCheckOptionPrompt");
+                let keys = [key];
+                let values = [kCFBooleanTrue];
+                let dict = CFDictionaryCreate(
+                    ptr::null(),
+                    keys.as_ptr(),
+                    values.as_ptr(),
+                    1,
+                    ptr::null(),
+                    ptr::null(),
+                );
+                let trusted = AXIsProcessTrustedWithOptions(dict);
+                if !dict.is_null() {
+                    CFRelease(dict);
+                }
+                CFRelease(key);
+                trusted
+            } else {
+                AXIsProcessTrusted()
+            }
+        };
         let windows: Vec<String> = list_cg_windows().into_iter().map(|w| w.title).collect();
         Ok(json!({
             "platform": "darwin",
