@@ -14,6 +14,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - run: sh -n Scripts/install.sh
       - run: make test
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -69,7 +70,10 @@ jobs:
       contents: write
     concurrency: release-${{ github.ref }}
     steps:
-      - name: Publish the tested tag
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Package and publish the tested tag
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
@@ -85,6 +89,14 @@ jobs:
             echo "Release already exists."
             exit 0
           fi
+          mkdir -p dist
+          prefix="native-computer-use-mcp-$TAG"
+          git archive --format=tar.gz --prefix="$prefix/" HEAD -o "dist/$prefix.tar.gz"
+          git archive --format=zip --prefix="$prefix/" HEAD -o "dist/$prefix.zip"
+          cp Scripts/install.sh dist/install.sh
+          cp Scripts/install.ps1 dist/install.ps1
+          (cd dist && sha256sum "$prefix.tar.gz" "$prefix.zip" install.sh install.ps1 > SHA256SUMS.txt)
           gh release create "$TAG" --repo "$repo" --verify-tag \
             --title "Native Computer Use MCP $TAG" --generate-notes \
-            --notes "Source release for macOS, Windows and Linux. [Installation](https://github.com/$repo/blob/$TAG/README.md#install) · [Client examples](https://github.com/$repo/blob/$TAG/CLIENTS.md)"
+            --notes "Release for macOS, Windows and Linux with SHA256-verified installers. [Installation](https://github.com/$repo/blob/$TAG/README.md#install) · [Client examples](https://github.com/$repo/blob/$TAG/CLIENTS.md)" \
+            "dist/$prefix.tar.gz" "dist/$prefix.zip" dist/SHA256SUMS.txt dist/install.sh dist/install.ps1

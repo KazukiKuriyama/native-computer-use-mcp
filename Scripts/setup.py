@@ -1,4 +1,4 @@
-"""Install the full server in this checkout and optionally register it with agy."""
+"""Install the full server in this checkout and optionally register it with an MCP client."""
 
 import argparse
 import json
@@ -27,6 +27,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--register-agy", action="store_true",
                         help="Add or update the desktop-control MCP entry in Antigravity.")
+    parser.add_argument("--register-claude", action="store_true",
+                        help="Add or update the desktop-control MCP entry in Claude Code (user scope).")
+    parser.add_argument("--register-codex", action="store_true",
+                        help="Add or update the desktop-control MCP entry in OpenAI Codex CLI.")
     parser.add_argument("--recordings-dir", type=Path,
                         help="Enable recording tools with this existing local directory.")
     options = parser.parse_args()
@@ -37,6 +41,8 @@ def main():
     if options.recordings_dir is not None and not options.recordings_dir.is_dir():
         parser.error("--recordings-dir must point to an existing directory.")
     agy = require("agy") if options.register_agy else None
+    claude = require("claude") if options.register_claude else None
+    codex = require("codex") if options.register_codex else None
     wayland = sys.platform == "linux" and (
         os.getenv("XDG_SESSION_TYPE") == "wayland" or os.getenv("WAYLAND_DISPLAY")
     )
@@ -76,6 +82,10 @@ def main():
         args.extend(["--recordings-dir", str(options.recordings_dir.resolve())])
     if agy:
         run(agy, "mcp", "add", "desktop-control", "--", str(python), *args)
+    if claude:
+        run(claude, "mcp", "add", "-s", "user", "desktop-control", "--", str(python), *args)
+    if codex:
+        run(codex, "mcp", "add", "desktop-control", "--", str(python), *args)
     print(json.dumps({"mcpServers": {"desktop-control": {
         "command": str(python), "args": args,
     }}}, indent=2))

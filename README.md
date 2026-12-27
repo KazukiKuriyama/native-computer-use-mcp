@@ -59,21 +59,41 @@ as untrusted. Read [SECURITY.md](SECURITY.md) before enabling access.
 
 ## Install
 
-### Setup
+### Quick install from GitHub Release (recommended, no git required)
 
-Clone the repository and run the installer with Python 3.12 or later. On Linux use
-the distribution's system Python and install the desktop dependencies below first.
+Requires Python 3.12 or later. On Linux, install the OS desktop packages below first so the distribution's system Python has AT-SPI2 support.
+
+**macOS / Linux:**
+
+```sh
+curl -fsSL https://github.com/KazukiKuriyama/native-computer-use-mcp/releases/latest/download/install.sh | sh
+```
+
+**Windows (PowerShell):**
+
+```powershell
+irm https://github.com/KazukiKuriyama/native-computer-use-mcp/releases/latest/download/install.ps1 | iex
+```
+
+The installer downloads the latest GitHub Release archive, verifies its SHA256 checksum against `SHA256SUMS.txt`, extracts it to `~/.local/share/native-computer-use-mcp` (or `%LOCALAPPDATA%\native-computer-use-mcp` on Windows), sets up the environment, and prints ready-to-paste `mcpServers` JSON for any local stdio MCP client.
+
+To automatically register with a supported harness CLI, pass one of the registration flags:
+
+- **Antigravity**: `... | sh -s -- --register-agy`
+- **Claude Code**: `... | sh -s -- --register-claude`
+- **OpenAI Codex CLI**: `... | sh -s -- --register-codex`
+
+To pin a specific release tag, set `NATIVE_COMPUTER_USE_VERSION=v0.1.1` before running the installer. On macOS, grant **Accessibility** and **Screen Recording** in System Settings, then restart your client.
+
+### Install from source
 
 ```sh
 git clone https://github.com/KazukiKuriyama/native-computer-use-mcp.git
 cd native-computer-use-mcp
-python3 Scripts/setup.py --register-agy
+python3 Scripts/setup.py
 ```
 
-Use `py -3.12 Scripts/setup.py --register-agy` on Windows. Omit the flag to print
-JSON for another MCP client. The installer adds or updates Antigravity's
-`desktop-control` entry when the flag is supplied. On macOS grant Accessibility
-and Screen Recording in System Settings. Restart the client after registration.
+Use `py -3.12 Scripts/setup.py` on Windows, and optionally pass `--register-agy`, `--register-claude`, or `--register-codex`.
 
 ### Accessibility tools
 
