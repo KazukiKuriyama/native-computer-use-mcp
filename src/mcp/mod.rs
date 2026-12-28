@@ -22,6 +22,8 @@ pub const SUPPORTED_VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-2
 const MAX_IMAGE_WIDTH: u32 = 1600;
 
 pub struct Server {
+    helper: Option<platform::helper::Helper>,
+    ext: schema::Extensions,
     desktop: Option<Box<dyn DesktopBackend>>,
     desktop_error: Option<String>,
     accessibility: Option<Box<dyn AccessibilityBackend>>,
@@ -63,15 +65,20 @@ impl Server {
             None => None,
         };
 
-        let indicator = platform::create_indicator(config.indicator_enabled);
+        let indicator_enabled = config.indicator_enabled;
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        let indicator_enabled = indicator_enabled && platform::indicator_available();
+        let indicator = platform::create_indicator(indicator_enabled);
 
         Self {
+            helper: None,
+            ext: schema::Extensions::default(),
             desktop,
             desktop_error,
             accessibility,
             accessibility_error,
             indicator,
-            indicator_enabled: config.indicator_enabled,
+            indicator_enabled,
             background_only: config.background_only,
             recorder,
             recording_reason,
@@ -79,19 +86,41 @@ impl Server {
         }
     }
 
+    pub fn enable_extensions(&mut self) -> Result<(), String> {
+        self.helper = platform::helper::Helper::start()?;
+        self.ext.accessibility = self.helper.is_some();
+        self.ext.portal = self.helper.as_ref().is_some_and(|h| h.portal);
+        self.ext.xdotool = cfg!(target_os = "linux") && std::path::Path::new("/usr/bin/xdotool").is_file();
+        if self.ext.portal {
+            self.desktop = None;
+            self.desktop_error = None;
+        }
+        if self.ext.accessibility {
+            self.accessibility = None;
+            self.accessibility_error = None;
+        }
+        Ok(())
+    }
+
+    fn tools(&self) -> Vec<Value> {
+        schema::list_tools(self.desktop.is_some() || self.ext.portal,
+            self.accessibility.is_some() || self.ext.accessibility,
+            self.recorder.is_some(), self.background_only, self.ext)
+    }
+
     pub fn backend_status(&self) -> BackendStatus {
+        let tools = self.tools();
+        let count = |group: &str| tools.iter()
+            .filter(|t| schema::category(t["name"].as_str().unwrap()) == group).count();
         BackendStatus {
             desktop: BackendHealthEntry {
-                available: self.desktop.is_some(),
-                tools: self.desktop.as_ref().map(|_| schema::DESKTOP_TOOLS_COUNT),
+                available: self.desktop.is_some() || self.ext.portal,
+                tools: (self.desktop.is_some() || self.ext.portal).then(|| count("desktop")),
                 error: self.desktop_error.clone(),
             },
             accessibility: BackendHealthEntry {
-                available: self.accessibility.is_some(),
-                tools: self
-                    .accessibility
-                    .as_ref()
-                    .map(|_| schema::ACCESSIBILITY_TOOLS_COUNT),
+                available: self.accessibility.is_some() || self.ext.accessibility,
+                tools: (self.accessibility.is_some() || self.ext.accessibility).then(|| count("accessibility")),
                 error: self.accessibility_error.clone(),
             },
             recording: RecordingHealth {
@@ -133,17 +162,9 @@ impl Server {
                     SUPPORTED_VERSIONS[0]
                 };
                 let instructions = if self.background_only {
-                    "This server runs in --background-only mode so the human can keep using the computer. \
-                     Use window_* (window_list, window_screen, window_mouse, window_type, window_key) \
-                     and accessibility_* (accessibility_windows, accessibility_tree, accessibility_invoke, \
-                     accessibility_set_value) tools without moving the pointer or stealing focus."
+                    "Background-only mode. Use only the tools returned by tools/list."
                 } else {
-                    "Always prefer background window control (window_list, window_screen, window_mouse, \
-                     window_type, window_key) and accessibility tools (accessibility_windows, accessibility_tree, \
-                     accessibility_invoke, accessibility_set_value) so the human can keep using the computer \
-                     without interruption. Only fall back to foreground tools (desktop_focus, desktop_mouse, \
-                     desktop_type, desktop_key) when a background or accessibility tool fails or is unsupported \
-                     by the target app."
+                    "Prefer available window and accessibility tools. Foreground input interrupts the user. Confirm the active target before sending input."
                 };
                 jsonrpc_ok(
                     id,
@@ -160,12 +181,7 @@ impl Server {
             }
             "ping" => jsonrpc_ok(id, json!({})),
             "tools/list" => {
-                let tools = schema::list_tools(
-                    self.desktop.is_some(),
-                    self.accessibility.is_some(),
-                    self.recorder.is_some(),
-                    self.background_only,
-                );
+                let tools = self.tools();
                 jsonrpc_ok(id, json!({ "tools": tools }))
             }
             "tools/call" => {
@@ -198,6 +214,16 @@ impl Server {
             );
         }
 
+        if !schema::supported(name, self.ext) {
+            return tool_error("This tool is unavailable on this platform.");
+        }
+
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        if name != "desktop_mouse" && schema::FOREGROUND_TOOLS.contains(&name) && !self.ext.portal {
+            if let Err(msg) = platform::ensure_idle() {
+                return tool_error(&msg);
+            }
+        }
         let label = describe_action(name, args);
         if let Some(text) = &label {
             self.indicator.show(text);
@@ -206,6 +232,11 @@ impl Server {
         let outcome = match name {
             "desktop_backend_status" => Ok(tool_json(&self.backend_status())),
             n if n.starts_with("desktop_record_") => self.call_recording(n, args),
+            n if self.ext.portal && n.starts_with("desktop_") =>
+                self.helper.as_mut().unwrap().call(name, args)
+                    .map(|content| json!({"content": content, "isError": false})),
+            n if self.ext.accessibility && n.starts_with("accessibility_") =>
+                self.helper.as_mut().unwrap().call(name, args).map(|v| tool_json(&v)),
             n if n.starts_with("desktop_") => self.call_desktop(n, args),
             n if n.starts_with("window_") => self.call_window(n, args),
             n if n.starts_with("accessibility_") => self.call_accessibility(n, args),
@@ -274,6 +305,8 @@ impl Server {
                     return Err("Stale screenshot. Call desktop_screen again".to_string());
                 }
                 let (action, start) = parse_mouse(args, &frame)?;
+                #[cfg(any(target_os = "macos", target_os = "linux"))]
+                platform::ensure_idle()?;
                 backend.mouse(action, start)?;
                 Ok(front_text(backend))
             }
@@ -638,6 +671,9 @@ mod tests {
         }
         let res = call(&mut server, "desktop_mouse", json!({ "action": "move", "x": 1, "y": 2 }));
         assert!(res["content"][0]["text"].as_str().unwrap().contains("desktop_screen first"));
+        if !schema::supported("window_mouse", server.ext) {
+            return;
+        }
         let res = call(&mut server, "window_mouse", json!({ "window": "nope", "action": "click", "x": 1, "y": 2 }));
         assert!(res["content"][0]["text"].as_str().unwrap().contains("window_screen"));
     }
@@ -648,6 +684,20 @@ mod tests {
         let res = call(&mut server, "desktop_key", json!({ "key": "enter" }));
         assert_eq!(res["isError"], true);
         assert!(res["content"][0]["text"].as_str().unwrap().contains("--background-only"));
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn macos_rejects_untargeted_input() {
+        let mut server = test_server(false);
+        for (name, args) in [
+            ("window_type", json!({"window":"invalid", "text":"test"})),
+            ("window_key", json!({"window":"invalid", "key":"enter"})),
+        ] {
+            let res = call(&mut server, name, args);
+            assert_eq!(res["isError"], true);
+            assert!(res["content"][0]["text"].as_str().unwrap().contains("unavailable"));
+        }
     }
 
     #[test]

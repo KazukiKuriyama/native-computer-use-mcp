@@ -51,9 +51,24 @@ jobs:
         run: |
           BIN="target/${{ matrix.target }}/release/${{ matrix.bin }}"
           "$BIN" --version
-          printf '%s\n%s\n' \
-            '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}' \
-            '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | "$BIN"
+          python Scripts/check_stdio.py "$BIN"
+      - name: Check optional macOS AX tool discovery without prompting for permission
+        if: runner.os == 'macOS'
+        run: |
+          python3 -m venv .ax
+          .ax/bin/python -m pip install 'pyobjc-framework-ApplicationServices>=11,<13' 'pyobjc-framework-Cocoa>=11,<13'
+          NCU_PLATFORM_PYTHON="$PWD/.ax/bin/python" python3 Scripts/check_stdio.py target/${{ matrix.target }}/release/${{ matrix.bin }}
+      - name: Verify Windows foreground input
+        if: runner.os == 'Windows'
+        timeout-minutes: 2
+        run: python Scripts/check_gui.py target/${{ matrix.target }}/release/${{ matrix.bin }} input
+      - name: Verify X11 input, AT-SPI actions and Wayland consent gate
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xdotool openbox python3-tk python3-gi gir1.2-atspi-2.0 at-spi2-core gir1.2-gtk-3.0 gir1.2-gstreamer-1.0 python3-pil dbus-daemon
+          xvfb-run -a dbus-run-session -- sh -c 'openbox & sleep 1; /usr/bin/python3 Scripts/check_gui.py target/${{ matrix.target }}/release/${{ matrix.bin }} input atspi portal'
       - name: Stage artifact
         shell: bash
         run: |
@@ -71,7 +86,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
-    concurrency: release-rust-${{ github.ref }}
+    concurrency: release-${{ github.ref }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -104,7 +119,7 @@ jobs:
           if ! gh release view "$TAG" --repo "$repo" >/dev/null 2>&1; then
             gh release create "$TAG" --repo "$repo" --verify-tag \
               --title "Native Computer Use MCP $TAG" \
-              --notes "Single-binary Rust release (no Python or Node required). **Windows**: full native backend verified. **macOS / Linux**: single-binary preview (builds & stdio verified; full AX / AT-SPI tree parity coming next). [README](https://github.com/$repo/blob/$TAG/README.md)" \
+              --notes "Platform-aware discovery, foreground idle checks, optional AX, AT-SPI and Wayland adapters. See [setup and limitations](https://github.com/$repo/blob/$TAG/README.md)." \
               --generate-notes
           fi
           gh release upload "$TAG" --repo "$repo" --clobber \

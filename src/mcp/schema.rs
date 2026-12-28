@@ -1,7 +1,28 @@
 use serde_json::{Map, Value, json};
 
-pub const DESKTOP_TOOLS_COUNT: usize = 11;
-pub const ACCESSIBILITY_TOOLS_COUNT: usize = 8;
+// Process-directed macOS events cannot select one window within an app.
+#[derive(Clone, Copy, Default)]
+pub struct Extensions {
+    pub accessibility: bool,
+    pub portal: bool,
+    pub xdotool: bool,
+}
+
+pub fn supported(name: &str, ext: Extensions) -> bool {
+    if ext.portal && (name.starts_with("window_") || name == "desktop_focus") {
+        return false;
+    }
+    if ext.accessibility && name.starts_with("accessibility_") {
+        return true;
+    }
+    match name {
+        "accessibility_activate" | "accessibility_tree" | "accessibility_invoke"
+        | "accessibility_set_value" | "window_type" => cfg!(windows),
+        "window_mouse" | "window_key" => cfg!(any(windows, target_os = "linux")),
+        "desktop_type" => ext.portal || ext.xdotool || cfg!(any(windows, target_os = "macos")),
+        _ => true,
+    }
+}
 
 /// Tools that move the real pointer, send real keystrokes, or change the foreground window.
 /// They are hidden and refused in `--background-only` mode.
@@ -73,25 +94,25 @@ fn all_tools() -> Vec<Value> {
         ),
         tool(
             "desktop_focus",
-            "Bring a window to the foreground by exact title. This interrupts a human using the computer; prefer window_* or accessibility_* tools.",
+            "Activate an app by name on macOS or a window by title on Windows and Linux. This interrupts a human using the computer; prefer window_* or accessibility_* tools.",
             json!({ "app": { "type": "string" } }),
             &["app"],
         ),
         tool(
             "desktop_mouse",
-            "Move the user's REAL pointer and click (move, click, double_click, right_click, drag with endX/endY, scroll with lines, positive up). Interrupts a human and is refused while they are using the mouse or keyboard. Prefer window_mouse or accessibility_invoke. Requires a recent desktop_screen.",
+            "Move the user's REAL pointer and click (move, click, double_click, right_click, drag with endX/endY, scroll with lines, positive up). Interrupts the user. Requires an idle desktop. Requires a recent desktop_screen.",
             mouse_properties(false),
             &["action", "x", "y"],
         ),
         tool(
             "desktop_type",
-            "Type Unicode on the REAL keyboard into the focused field. Interrupts a human and stops if they start typing. Prefer window_type or accessibility_set_value. Avoid secrets.",
+            "Type Unicode on the REAL keyboard into the focused field. Verify focus first. Requires an idle desktop. Avoid secrets.",
             json!({ "text": { "type": "string" } }),
             &["text"],
         ),
         tool(
             "desktop_key",
-            "Send a shortcut such as ctrl+s, shift+tab or enter on the REAL keyboard. Interrupts a human; prefer window_key or accessibility_invoke.",
+            "Send a real keystroke to the focused control. Linux supports single keys only. Interrupts the user.",
             json!({ "key": { "type": "string" } }),
             &["key"],
         ),
@@ -210,7 +231,7 @@ fn all_tools() -> Vec<Value> {
     ]
 }
 
-fn category(name: &str) -> &'static str {
+pub fn category(name: &str) -> &'static str {
     if name == "desktop_backend_status" {
         "status"
     } else if name.starts_with("desktop_record_") {
@@ -227,12 +248,13 @@ pub fn list_tools(
     include_accessibility: bool,
     include_recording: bool,
     background_only: bool,
+    ext: Extensions,
 ) -> Vec<Value> {
     all_tools()
         .into_iter()
         .filter(|t| {
             let name = t["name"].as_str().unwrap_or_default();
-            if background_only && FOREGROUND_TOOLS.contains(&name) {
+            if !supported(name, ext) || (background_only && FOREGROUND_TOOLS.contains(&name)) {
                 return false;
             }
             match category(name) {
@@ -338,11 +360,28 @@ mod tests {
     }
 
     #[test]
+    fn portal_filters_x11_and_background_mode_blocks_input() {
+        let ext = Extensions { portal: true, accessibility: true, xdotool: false };
+        let tools = list_tools(true, true, false, false, ext);
+        assert!(tools.iter().any(|t| t["name"] == "accessibility_tree"));
+        assert!(tools.iter().any(|t| t["name"] == "desktop_type"));
+        assert!(!tools.iter().any(|t| t["name"].as_str().unwrap().starts_with("window_") || t["name"] == "desktop_focus"));
+        let quiet = list_tools(true, true, false, true, ext);
+        assert!(!quiet.iter().any(|t| FOREGROUND_TOOLS.contains(&t["name"].as_str().unwrap())));
+    }
+
+    #[test]
     fn background_only_hides_foreground_tools() {
-        let all = list_tools(true, true, false, false);
-        let quiet = list_tools(true, true, false, true);
-        assert_eq!(all.len(), DESKTOP_TOOLS_COUNT + ACCESSIBILITY_TOOLS_COUNT + 1);
-        assert_eq!(quiet.len(), all.len() - FOREGROUND_TOOLS.len());
+        let all = list_tools(true, true, false, false, Extensions::default());
+        let quiet = list_tools(true, true, false, true, Extensions::default());
+        let expected = match std::env::consts::OS {
+            "windows" => 20,
+            "macos" => 13,
+            "linux" => 14,
+            _ => return,
+        };
+        assert_eq!(all.len(), expected);
+        assert_eq!(quiet.len(), all.len() - FOREGROUND_TOOLS.iter().filter(|n| supported(n, Extensions::default())).count());
         for t in &quiet {
             assert!(!FOREGROUND_TOOLS.contains(&t["name"].as_str().unwrap()));
         }

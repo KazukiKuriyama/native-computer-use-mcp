@@ -87,6 +87,10 @@ fn main() -> ExitCode {
     };
 
     let mut server = Server::new(config);
+    if let Err(err) = server.enable_extensions() {
+        eprintln!("error: {err}");
+        return ExitCode::FAILURE;
+    }
     let stdin = io::stdin();
     let stdout = io::stdout();
     let mut out = io::BufWriter::new(stdout.lock());

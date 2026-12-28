@@ -8,7 +8,7 @@ let package = Package(
         .executableTarget(
             name: "desktop-control-mcp",
             path: "Sources",
-            exclude: ["desktop.py", "windows_backend.py", "ubuntu_backend.py", "wayland_backend.py", "full_server.py", "recording.py", "indicator.py", "accessibility.py", "accessibility_mac.py", "accessibility_windows.py", "accessibility_linux.py"],
+            exclude: ["desktop.py", "windows_backend.py", "ubuntu_backend.py", "wayland_backend.py", "full_server.py", "recording.py", "indicator.py", "accessibility.py", "accessibility_core.py", "accessibility_mac.py", "accessibility_windows.py", "accessibility_linux.py"],
             sources: ["main.swift"]
         )
     ]

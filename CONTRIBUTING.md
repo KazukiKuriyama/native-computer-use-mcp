@@ -5,10 +5,10 @@ requests, open an issue with a minimal example using fictitious data.
 
 1. Fork the repository and branch from the latest main.
 2. Follow the setup for your platform in [README.md](README.md).
-3. Keep the six tool schemas compatible across platforms. Document any differences
-   in both READMEs. Keep protocol output on stdout and diagnostics on stderr.
-4. Run `make test` on macOS or `python Tests/smoke.py python Sources/desktop.py`
-   in your virtual environment on Windows or Ubuntu. These checks do not send input.
+3. Document platform differences in the README. Keep stdout for protocol output.
+4. Run `cargo test --locked` and `cargo build --locked`, then run
+   `python3 Scripts/check_stdio.py target/debug/native-computer-use-mcp`
+   (use the .exe on Windows). Run legacy checks from `legacy/`.
 5. Describe what you tested and any untested platforms in a pull request.
    The GUI tests are reserved for disposable hosted runners.
 

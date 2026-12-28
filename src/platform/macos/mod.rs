@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 use crate::core::state::random_id;
 use crate::core::{
-    AccessibilityBackend, AppInfo, DesktopBackend, DisplayInfo, IndicatorBackend, MouseAction,
+    AccessibilityBackend, AppInfo, DesktopBackend, DisplayInfo, MouseAction,
     RgbImage, TreeNode, WindowInfo,
 };
 
@@ -60,8 +60,6 @@ const K_CG_EVENT_RIGHT_MOUSE_DOWN: u32 = 3;
 const K_CG_EVENT_RIGHT_MOUSE_UP: u32 = 4;
 const K_CG_EVENT_MOUSE_MOVED: u32 = 5;
 const K_CG_EVENT_LEFT_MOUSE_DRAGGED: u32 = 6;
-const K_CG_EVENT_KEY_DOWN: u32 = 10;
-const K_CG_EVENT_KEY_UP: u32 = 11;
 
 const K_CG_EVENT_FLAG_MASK_SHIFT: u64 = 0x0002_0000;
 const K_CG_EVENT_FLAG_MASK_CONTROL: u64 = 0x0004_0000;
@@ -86,6 +84,7 @@ unsafe extern "C" {
     fn CGImageGetDataProvider(image: CGImageRef) -> CGDataProviderRef;
     fn CGDataProviderCopyData(provider: CGDataProviderRef) -> CFDataRef;
     fn CGImageRelease(image: CGImageRef);
+    fn CGEventSourceSecondsSinceLastEventType(state: i32, event: u32) -> f64;
     fn CGEventCreate(source: CGEventSourceRef) -> CGEventRef;
     fn CGEventGetLocation(event: CGEventRef) -> CGPoint;
     fn CGEventCreateMouseEvent(source: CGEventSourceRef, mouse_type: u32, mouse_cursor_position: CGPoint, mouse_button: u32) -> CGEventRef;
@@ -94,7 +93,6 @@ unsafe extern "C" {
     fn CGEventKeyboardSetUnicodeString(event: CGEventRef, string_length: usize, unicode_string: *const u16);
     fn CGEventSetFlags(event: CGEventRef, flags: u64);
     fn CGEventPost(tap: u32, event: CGEventRef);
-    fn CGEventPostToPid(pid: i32, event: CGEventRef);
     fn CGEventSourceCreate(state_id: i32) -> CGEventSourceRef;
     fn CGPreflightScreenCaptureAccess() -> bool;
     fn CGRequestScreenCaptureAccess() -> bool;
@@ -134,16 +132,9 @@ const K_CF_STRING_ENCODING_UTF8: u32 = 0x0800_0100;
 const K_CF_NUMBER_SINT32_TYPE: i32 = 3;
 const K_CF_NUMBER_SINT64_TYPE: i32 = 4;
 
-struct NoopIndicator;
-
-impl IndicatorBackend for NoopIndicator {
-    fn show(&mut self, _label: &str) {}
-    fn idle(&mut self) {}
-}
 
 struct MacWindowRef {
     window_id: u32,
-    pid: i32,
     title: String,
 }
 
@@ -238,7 +229,7 @@ fn list_cg_windows() -> Vec<MacWindowRef> {
             let name = dict_string(dict, "kCGWindowName").unwrap_or_default();
             let title = if name.is_empty() { owner } else { format!("{owner} — {name}") };
             if !title.is_empty() {
-                out.push(MacWindowRef { window_id, pid, title });
+                out.push(MacWindowRef { window_id, title });
             }
         }
         CFRelease(arr);
@@ -507,8 +498,14 @@ impl DesktopBackend for MacDesktop {
     }
 
     fn type_text(&mut self, text: &str) -> Result<(), String> {
+        if !unsafe { AXIsProcessTrusted() } {
+            return Err("macOS Accessibility permission is required for keyboard input.".into());
+        }
         let source = unsafe { CGEventSourceCreate(K_CG_EVENT_SOURCE_STATE_COMBINED_SESSION_STATE) };
         let utf16: Vec<u16> = text.encode_utf16().collect();
+        if source.is_null() {
+            return Err("Failed to create a keyboard event source.".into());
+        }
         unsafe {
             let down = CGEventCreateKeyboardEvent(source, 0, true);
             let up = CGEventCreateKeyboardEvent(source, 0, false);
@@ -520,14 +517,23 @@ impl DesktopBackend for MacDesktop {
             }
             if !down.is_null() { CFRelease(down); }
             if !up.is_null() { CFRelease(up); }
-            if !source.is_null() { CFRelease(source); }
+            CFRelease(source);
+            if down.is_null() || up.is_null() {
+                return Err("Failed to create keyboard events. No input was posted.".into());
+            }
         }
         Ok(())
     }
 
     fn key(&mut self, key: &str) -> Result<(), String> {
         let (flags, code) = parse_mac_shortcut(key)?;
+        if !unsafe { AXIsProcessTrusted() } {
+            return Err("macOS Accessibility permission is required for keyboard input.".into());
+        }
         let source = unsafe { CGEventSourceCreate(K_CG_EVENT_SOURCE_STATE_COMBINED_SESSION_STATE) };
+        if source.is_null() {
+            return Err("Failed to create a keyboard event source.".into());
+        }
         unsafe {
             let down = CGEventCreateKeyboardEvent(source, code, true);
             let up = CGEventCreateKeyboardEvent(source, code, false);
@@ -539,7 +545,10 @@ impl DesktopBackend for MacDesktop {
             }
             if !down.is_null() { CFRelease(down); }
             if !up.is_null() { CFRelease(up); }
-            if !source.is_null() { CFRelease(source); }
+            CFRelease(source);
+            if down.is_null() || up.is_null() {
+                return Err("Failed to create keyboard events. No input was posted.".into());
+            }
         }
         Ok(())
     }
@@ -586,45 +595,6 @@ impl DesktopBackend for MacDesktop {
         Ok((rgb, rect))
     }
 
-    fn window_type(&mut self, id: &str, text: &str) -> Result<(), String> {
-        let w = self.resolve(id)?;
-        let source = unsafe { CGEventSourceCreate(K_CG_EVENT_SOURCE_STATE_COMBINED_SESSION_STATE) };
-        let utf16: Vec<u16> = text.encode_utf16().collect();
-        unsafe {
-            let down = CGEventCreateKeyboardEvent(source, 0, true);
-            let up = CGEventCreateKeyboardEvent(source, 0, false);
-            if !down.is_null() && !up.is_null() {
-                CGEventKeyboardSetUnicodeString(down, utf16.len(), utf16.as_ptr());
-                CGEventKeyboardSetUnicodeString(up, utf16.len(), utf16.as_ptr());
-                CGEventPostToPid(w.pid, down);
-                CGEventPostToPid(w.pid, up);
-            }
-            if !down.is_null() { CFRelease(down); }
-            if !up.is_null() { CFRelease(up); }
-            if !source.is_null() { CFRelease(source); }
-        }
-        Ok(())
-    }
-
-    fn window_key(&mut self, id: &str, key: &str) -> Result<(), String> {
-        let w = self.resolve(id)?;
-        let (flags, code) = parse_mac_shortcut(key)?;
-        let source = unsafe { CGEventSourceCreate(K_CG_EVENT_SOURCE_STATE_COMBINED_SESSION_STATE) };
-        unsafe {
-            let down = CGEventCreateKeyboardEvent(source, code, true);
-            let up = CGEventCreateKeyboardEvent(source, code, false);
-            if !down.is_null() && !up.is_null() {
-                CGEventSetFlags(down, flags);
-                CGEventSetFlags(up, flags);
-                CGEventPostToPid(w.pid, down);
-                CGEventPostToPid(w.pid, up);
-            }
-            if !down.is_null() { CFRelease(down); }
-            if !up.is_null() { CFRelease(up); }
-            if !source.is_null() { CFRelease(source); }
-        }
-        Ok(())
-    }
 }
 
 pub struct MacAccessibility;
@@ -718,6 +688,12 @@ pub fn create_accessibility() -> Result<Box<dyn AccessibilityBackend>, String> {
     MacAccessibility::new().map(|a| Box::new(a) as Box<dyn AccessibilityBackend>)
 }
 
-pub fn create_indicator(_enabled: bool) -> Box<dyn IndicatorBackend> {
-    Box::new(NoopIndicator)
+
+// Hardware state excludes our own synthesized events.
+pub fn ensure_idle() -> Result<(), String> {
+    let elapsed = unsafe { CGEventSourceSecondsSinceLastEventType(1, u32::MAX) };
+    if !elapsed.is_finite() || elapsed < 1.5 {
+        return Err("Foreground input refused until the desktop is idle for 1.5 seconds.".into());
+    }
+    Ok(())
 }
