@@ -168,6 +168,10 @@ class Wayland(MssDesktop):
 
     def type_text(self, value):
         for char in value:
+            # Mutter maps the keysym to a physical key without applying Shift.
+            if "A" <= char <= "Z":
+                self.press([0xffe1, ord(char.lower())])
+                continue
             sym = ord(char)
             self.press([{10: 0xff0d, 13: 0xff0d, 9: 0xff09}.get(sym, sym if sym < 256 else 0x1000000 + sym)])
 

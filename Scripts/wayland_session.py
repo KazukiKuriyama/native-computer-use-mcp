@@ -1,8 +1,8 @@
-import os, json, subprocess as sp, time, sys, select, glob
+import os, json, subprocess as sp, time, sys, select
 assert os.environ['RUNNER_ENVIRONMENT']=='github-hosted'
 fixture=sp.Popen([sys.executable,'Scripts/wayland_fixture.py'],stdout=sp.PIPE,text=True)
 time.sleep(2)
-p=sp.Popen(['./'+glob.glob('*linux-gnu')[0],'--no-indicator'],env=dict(os.environ,NCU_PLATFORM_PYTHON=sys.executable),stdin=sp.PIPE,stdout=sp.PIPE,text=True)
+p=sp.Popen(['target/release/native-computer-use-mcp','--no-indicator'],env=dict(os.environ,NCU_PLATFORM_PYTHON=sys.executable),stdin=sp.PIPE,stdout=sp.PIPE,text=True)
 def send(name,**args):
     print(json.dumps(dict(jsonrpc='2.0',id=1,method='tools/call',params=dict(name=name,arguments=args))),file=p.stdin,flush=True)
 def read():

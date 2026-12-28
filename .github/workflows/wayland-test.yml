@@ -13,18 +13,15 @@ jobs:
         with:
           persist-credentials: false
       - name: Prepare GNOME test session
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download v0.2.1 -p '*linux-gnu' -p SHA256SUMS-rust.txt
-          sha256sum --ignore-missing -c SHA256SUMS-rust.txt
-          chmod +x *linux-gnu
+          cargo build --release --locked
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends gnome-shell xdg-desktop-portal-gnome xdg-desktop-portal pipewire wireplumber gstreamer1.0-pipewire gstreamer1.0-plugins-base gir1.2-gstreamer-1.0 python3-gi python3-pil gir1.2-atspi-2.0 gir1.2-gtk-3.0 at-spi2-core xvfb xauth xdotool imagemagick libgl1-mesa-dri dbus-daemon > /tmp/install.log
       - name: Test the release binary
         run: |
           export XDG_RUNTIME_DIR=$(mktemp -d)
           export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=GNOME LIBGL_ALWAYS_SOFTWARE=1
+          dbus-run-session -- /usr/bin/python3 legacy/Tests/portal.py
           xvfb-run -s '-screen 0 1280x900x24' dbus-run-session -- bash Scripts/wayland_session.sh
       - uses: actions/upload-artifact@v4
         if: failure()
