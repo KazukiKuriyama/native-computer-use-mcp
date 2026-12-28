@@ -8,6 +8,8 @@ gnome-shell --nested --wayland --wayland-display=wayland-test --no-x11 >/tmp/gno
 export WAYLAND_DISPLAY=wayland-test
 sleep 7
 test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
+xdotool key Escape
+sleep 1
 xdotool search --onlyvisible --name . getwindowname %@ || true
 export GDK_BACKEND=wayland
 dbus-update-activation-environment WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE GDK_BACKEND XDG_RUNTIME_DIR

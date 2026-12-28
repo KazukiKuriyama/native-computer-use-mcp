@@ -1,6 +1,6 @@
 import os, json, subprocess as sp, time, sys, select, glob
 assert os.environ['RUNNER_ENVIRONMENT']=='github-hosted'
-fixture=sp.Popen([sys.executable,'legacy/Tests/gtk_fixture.py'])
+fixture=sp.Popen([sys.executable,'Scripts/wayland_fixture.py'],stdout=sp.PIPE,text=True)
 time.sleep(2)
 p=sp.Popen(['./'+glob.glob('*linux-gnu')[0],'--no-indicator'],env=dict(os.environ,NCU_PLATFORM_PYTHON=sys.executable),stdin=sp.PIPE,stdout=sp.PIPE,text=True)
 def send(name,**args):
@@ -11,22 +11,67 @@ def read():
     print(reply['content'][0]['text'][:180])
     assert not reply['isError']
     return reply['content']
-def dump():
-    import gi
-    gi.require_version('Atspi','2.0')
-    from gi.repository import Atspi
-    Atspi.init()
-    time.sleep(.8)
-    def visit(obj,d):
-        if d>12:return
-        try:
-            print(' '*d,obj.get_role_name(),obj.get_name()[:60])
-            for i in range(min(16,obj.get_child_count())):visit(obj.get_child_at_index(i),d+1)
-        except Exception:pass
-    visit(Atspi.get_desktop(0),0)
+import gi
+gi.require_version('Atspi','2.0')
+from gi.repository import Atspi
+Atspi.init()
+def nodes(obj,d=0):
+    if d>32:return
+    yield obj
+    for i in range(min(30,obj.get_child_count())):
+        yield from nodes(obj.get_child_at_index(i),d+1)
+def actions(obj):
+    iface=obj.get_action_iface()
+    return [iface.get_action_name(i) for i in range(iface.get_n_actions())] if iface else []
+def press(obj):
+    a=actions(obj)
+    print('press',obj.get_name(), a)
+    assert obj.get_action_iface().do_action(a.index('click') if 'click' in a else 0)
+    time.sleep(.7)
+def state(obj,flag):
+    return obj.get_state_set().contains(getattr(Atspi.StateType,flag))
 send('desktop_status')
 read()
 send('desktop_status',request=True)
 time.sleep(4)
-dump()
+root=Atspi.get_desktop(0)
+app=next(root.get_child_at_index(i) for i in range(root.get_child_count()) if root.get_child_at_index(i).get_name()=='xdg-desktop-portal-gnome')
+items=list(nodes(app))
+sp.run(['import','-window','root','/tmp/dialog.png'])
+for o in items:
+    if o.get_name() or actions(o) or o.get_role_name() not in ['panel','filler']:
+        print(o.get_role_name(),o.get_name()[:42],actions(o),[s for s in ('CHECKED','SELECTED','SENSITIVE') if state(o,s)])
+assert any(o.get_name()=='Remote Desktop' for o in items)
+for o in items:
+    if o.get_role_name() in ('switch','check box','toggle button') and not state(o,'CHECKED') and 'click' in actions(o):
+        press(o)
+        break
+for o in items:
+    if o.get_role_name() in ('list item','table cell') and 'Allow' not in o.get_name() and 'click' in actions(o):
+        press(o)
+        break
+share=next(o for o in items if o.get_name()=='Share' and actions(o))
+press(share)
 read()
+import base64,io
+from PIL import Image
+time.sleep(2)
+send('desktop_screen')
+image=Image.open(io.BytesIO(base64.b64decode(read()[1]['data'])))
+w,h=image.size
+print('PipeWire capture',w,h)
+def action(tool,**args):
+    time.sleep(2)
+    send(tool,**args)
+    read()
+action('desktop_mouse',action='click',x=w//2,y=h//4)
+action('desktop_type',text='Wayland42')
+action('desktop_key',key='backspace')
+action('desktop_mouse',action='click',x=w//2,y=h*3//4)
+assert select.select([fixture.stdout],[],[],5)[0]
+result=fixture.stdout.readline().strip()
+print(result)
+assert result=='Clicked:Wayland4'
+p.stdin.close()
+p.wait(timeout=5)
+fixture.terminate()
