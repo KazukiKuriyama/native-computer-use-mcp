@@ -51,9 +51,7 @@ jobs:
         run: |
           BIN="target/${{ matrix.target }}/release/${{ matrix.bin }}"
           "$BIN" --version
-          printf '%s\n%s\n' \
-            '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}' \
-            '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | "$BIN"
+          python Scripts/check_stdio.py "$BIN"
       - name: Stage artifact
         shell: bash
         run: |

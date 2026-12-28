@@ -5,7 +5,12 @@
 [Clients](CLIENTS.md) · [Security](SECURITY.md) · [Rust migration](docs/rust-migration.md) · [MIT](LICENSE)
 
 Single-binary MCP stdio server for desktop and accessibility control — **no Python, no Node, no network port**.
-Prioritizes **background window control** (`window_*`) and **OS accessibility** (`accessibility_*`) so you can keep working while an agent runs.
+Inspect windows on all three platforms. Windows supports background text input and UI Automation.
+See the [tool matrix](#tools) before choosing a platform.
+
+> This table describes the source on this branch. The v0.2.0 binaries predate
+> platform filtering. On macOS those binaries can send background keys to the
+> wrong window of the same app. Build from source for the corrected behavior.
 
 ## Status
 
@@ -45,20 +50,35 @@ Installers verify SHA256 against `SHA256SUMS-rust.txt` and print ready-to-paste 
 ```
 
 - Pass `"--background-only"` in `args` to hide and refuse all foreground-stealing tools (`desktop_focus`, `desktop_mouse`, `desktop_type`, `desktop_key`, `accessibility_activate`, `accessibility_launch`).
-- Pass `"--no-indicator"` (or set `DESKTOP_CONTROL_NO_INDICATOR=1`) to hide the on-screen indicator banner.
+- Pass `"--no-indicator"` (or set `DESKTOP_CONTROL_NO_INDICATOR=1`) to hide the Windows indicator banner.
 - Pass `"--recordings-dir", "/existing/dir"` to enable opt-in local FFmpeg recording.
 
 > **macOS permissions:** Grant **Screen Recording** and **Accessibility** to your MCP client in System Settings, then restart it.
 
 ## Tools
 
-| Group | Tools | Behavior |
-| --- | --- | --- |
-| **Background (preferred)** | `window_list`, `window_screen`, `window_mouse`, `window_type`, `window_key` | Captures & interacts with a specific window without moving the pointer or stealing focus |
-| **Accessibility (preferred)** | `accessibility_status`, `accessibility_windows`, `accessibility_activate`, `accessibility_apps`, `accessibility_launch`, `accessibility_tree`, `accessibility_invoke`, `accessibility_set_value` | Reads and operates native UI controls directly (password fields redacted & blocked) |
-| **Foreground (fallback)** | `desktop_status`, `desktop_screen`, `desktop_focus`, `desktop_mouse`, `desktop_type`, `desktop_key` | Real pointer/keyboard input; refused while a human is actively using the PC (Windows) |
-| **Health** | `desktop_backend_status` | Reports initialized backends (degraded mode supported) |
-| **Recording (opt-in)** | `desktop_record_start`, `desktop_record_status`, `desktop_record_stop` | Local FFmpeg MP4 capture (`consent: true` required) |
+A check marks an implemented tool. Discovery also depends on backend availability,
+permissions at use time, and server options. Unsupported calls return an error.
+
+| Tool | Windows | macOS | Linux X11 |
+| --- | :---: | :---: | :---: |
+| `desktop_backend_status` | ✓ | ✓ | ✓ |
+| `desktop_status`, `desktop_screen` | ✓ | ✓ | ✓ |
+| `desktop_focus`, `desktop_mouse`, `desktop_key` | ✓ | ✓ | ✓ |
+| `desktop_type` | ✓ | ✓ | — |
+| `window_list`, `window_screen` | ✓ | ✓ | ✓ |
+| `window_mouse`, `window_key` | ✓ | — | ✓ |
+| `window_type` | ✓ | — | — |
+| `accessibility_status`, `accessibility_windows` | ✓ | ✓ | ✓ |
+| `accessibility_apps`, `accessibility_launch` | ✓ | ✓ | ✓ |
+| `accessibility_activate`, `accessibility_tree` | ✓ | — | — |
+| `accessibility_invoke`, `accessibility_set_value` | ✓ | — | — |
+| `desktop_record_start`, `desktop_record_status`, `desktop_record_stop` | ✓ | ✓ | ✓ |
+
+- macOS background window access is read-only. Process-directed keystrokes cannot select a specific window. Foreground input goes to the focused control. Verify the result after posting input.
+- Linux uses X11 and a limited set of single keys. App launch requires `gtk-launch`.
+- Only Windows has the human activity guard. Some apps ignore background events.
+- Recording requires FFmpeg and `--recordings-dir`. Start requires explicit consent (`consent: true`).
 
 ## Build from source
 
@@ -67,10 +87,5 @@ cargo test --locked
 cargo build --release --locked
 ```
 
-Legacy Python (`v0.1.x`) setup remains available in `Scripts/setup.py` and [CLIENTS.md](CLIENTS.md).
-
-## Security & privacy
-
-- **Local stdio only** — no open HTTP port, no API key required.
-- **No saved screenshots** — images are returned only in MCP responses (sent to your client/model).
-- **Review actions** — never type credentials and treat all screen/UI text as untrusted. Read [SECURITY.md](SECURITY.md) before enabling.
+Use the executable in `target/release/` with the [client examples](CLIENTS.md).
+The older Python and Swift implementation has [separate instructions](legacy/README.md).

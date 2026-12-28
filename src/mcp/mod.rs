@@ -80,10 +80,14 @@ impl Server {
     }
 
     pub fn backend_status(&self) -> BackendStatus {
+        let tools = schema::list_tools(self.desktop.is_some(), self.accessibility.is_some(),
+            self.recorder.is_some(), self.background_only);
+        let count = |group: &str| tools.iter()
+            .filter(|t| schema::category(t["name"].as_str().unwrap()) == group).count();
         BackendStatus {
             desktop: BackendHealthEntry {
                 available: self.desktop.is_some(),
-                tools: self.desktop.as_ref().map(|_| schema::DESKTOP_TOOLS_COUNT),
+                tools: self.desktop.as_ref().map(|_| count("desktop")),
                 error: self.desktop_error.clone(),
             },
             accessibility: BackendHealthEntry {
@@ -91,7 +95,7 @@ impl Server {
                 tools: self
                     .accessibility
                     .as_ref()
-                    .map(|_| schema::ACCESSIBILITY_TOOLS_COUNT),
+                    .map(|_| count("accessibility")),
                 error: self.accessibility_error.clone(),
             },
             recording: RecordingHealth {
@@ -133,17 +137,9 @@ impl Server {
                     SUPPORTED_VERSIONS[0]
                 };
                 let instructions = if self.background_only {
-                    "This server runs in --background-only mode so the human can keep using the computer. \
-                     Use window_* (window_list, window_screen, window_mouse, window_type, window_key) \
-                     and accessibility_* (accessibility_windows, accessibility_tree, accessibility_invoke, \
-                     accessibility_set_value) tools without moving the pointer or stealing focus."
+                    "Background-only mode. Use only the tools returned by tools/list."
                 } else {
-                    "Always prefer background window control (window_list, window_screen, window_mouse, \
-                     window_type, window_key) and accessibility tools (accessibility_windows, accessibility_tree, \
-                     accessibility_invoke, accessibility_set_value) so the human can keep using the computer \
-                     without interruption. Only fall back to foreground tools (desktop_focus, desktop_mouse, \
-                     desktop_type, desktop_key) when a background or accessibility tool fails or is unsupported \
-                     by the target app."
+                    "Prefer available window and accessibility tools. Foreground input interrupts the user. Confirm the active target before sending input."
                 };
                 jsonrpc_ok(
                     id,
@@ -196,6 +192,10 @@ impl Server {
                 "This tool is disabled by --background-only so the human can keep working. \
                  Use window_* or accessibility_* tools instead.",
             );
+        }
+
+        if !schema::supported(name) {
+            return tool_error("This tool is unavailable on this platform.");
         }
 
         let label = describe_action(name, args);
@@ -638,6 +638,9 @@ mod tests {
         }
         let res = call(&mut server, "desktop_mouse", json!({ "action": "move", "x": 1, "y": 2 }));
         assert!(res["content"][0]["text"].as_str().unwrap().contains("desktop_screen first"));
+        if !schema::supported("window_mouse") {
+            return;
+        }
         let res = call(&mut server, "window_mouse", json!({ "window": "nope", "action": "click", "x": 1, "y": 2 }));
         assert!(res["content"][0]["text"].as_str().unwrap().contains("window_screen"));
     }
@@ -648,6 +651,20 @@ mod tests {
         let res = call(&mut server, "desktop_key", json!({ "key": "enter" }));
         assert_eq!(res["isError"], true);
         assert!(res["content"][0]["text"].as_str().unwrap().contains("--background-only"));
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn macos_rejects_untargeted_input() {
+        let mut server = test_server(false);
+        for (name, args) in [
+            ("window_type", json!({"window":"invalid", "text":"test"})),
+            ("window_key", json!({"window":"invalid", "key":"enter"})),
+        ] {
+            let res = call(&mut server, name, args);
+            assert_eq!(res["isError"], true);
+            assert!(res["content"][0]["text"].as_str().unwrap().contains("unavailable"));
+        }
     }
 
     #[test]

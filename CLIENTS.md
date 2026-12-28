@@ -1,127 +1,75 @@
-# Client setup
+# Connect the Rust binary
 
-[Install first](README.md#install)
+[Install the server](README.md#install-zero-runtime) and copy the absolute executable
+path printed by the installer. For a local build, use the executable in
+`target/release/`. Replace USER in the examples. Keep client approval prompts enabled.
 
-Merge only the relevant entry into your existing settings. Replace paths with the
-absolute paths from installation. For Python, put the interpreter in the command
-and the script in the arguments. In OpenCode use one array for both. For macOS
-use only the binary. Restart the client and check tool discovery.
+| Platform | Default executable |
+| --- | --- |
+| macOS | `/Users/USER/.local/bin/native-computer-use-mcp` |
+| Linux | `/home/USER/.local/bin/native-computer-use-mcp` |
+| Windows | `C:\Users\USER\AppData\Local\native-computer-use-mcp\native-computer-use-mcp.exe` |
 
-For the [full server](README.md#setup), the simplest configuration on Windows uses
-[`uvx`](https://docs.astral.sh/uv/), which manages Python 3.12 automatically without
-touching your system Python:
+## Claude Desktop, Claude Code, Cline and Antigravity
 
-```json
-{
-  "mcpServers": {
-    "desktop-control": {
-      "command": "uvx",
-      "args": ["--from", "git+https://github.com/KazukiKuriyama/native-computer-use-mcp", "native-computer-use-mcp"]
-    }
-  }
-}
-```
-
-Or use the virtual environment’s Python and `Sources/full_server.py` on every OS:
+Merge the entry into your existing MCP configuration. Escape backslashes in Windows JSON.
 
 ```json
 {
   "mcpServers": {
     "desktop-control": {
-      "command": "/home/USER/native-computer-use-mcp/.venv/bin/python",
-      "args": ["/home/USER/native-computer-use-mcp/Sources/full_server.py"]
+      "command": "/Users/USER/.local/bin/native-computer-use-mcp",
+      "args": ["--background-only"]
     }
   }
 }
 ```
 
-The full server exposes the desktop and accessibility tools together. The examples below
-show the lightweight connection and each client's configuration layout.
+## Codex CLI
 
-## [OpenCode](https://opencode.ai/docs/mcp-servers/)
+Add to `~/.codex/config.toml`.
 
-`opencode.json` · Ubuntu X11
-
-```json
-{
-  "mcp": {
-    "desktop-control": {
-      "type": "local",
-      "command": ["/home/USER/native-computer-use-mcp/.venv/bin/python", "/home/USER/native-computer-use-mcp/Sources/desktop.py"],
-      "enabled": true
-    }
-  }
-}
+```toml
+[mcp_servers.desktop-control]
+command = "/Users/USER/.local/bin/native-computer-use-mcp"
+args = ["--background-only"]
 ```
 
-## [VS Code Copilot Agent](https://code.visualstudio.com/docs/agents/reference/mcp-configuration)
+## VS Code
 
-`mcp.json` · Windows
+Merge into `.vscode/mcp.json`.
 
 ```json
 {
   "servers": {
     "desktop-control": {
       "type": "stdio",
-      "command": "C:\\Users\\USER\\native-computer-use-mcp\\.venv\\Scripts\\python.exe",
-      "args": ["C:\\Users\\USER\\native-computer-use-mcp\\Sources\\desktop.py"]
+      "command": "C:\\Users\\USER\\AppData\\Local\\native-computer-use-mcp\\native-computer-use-mcp.exe",
+      "args": ["--background-only"]
     }
   }
 }
 ```
 
-## [Cline](https://docs.cline.bot/mcp/mcp-overview) / [Antigravity](https://antigravity.google/docs/mcp/?tab=ide)
-
-`mcpServers` · macOS
+## OpenCode
 
 ```json
 {
-  "mcpServers": {
+  "mcp": {
     "desktop-control": {
-      "command": "/Users/USER/.local/bin/desktop-control-mcp",
-      "args": []
+      "type": "local",
+      "command": ["/home/USER/.local/bin/native-computer-use-mcp", "--background-only"],
+      "enabled": true
     }
   }
 }
 ```
 
-Antigravity CLI · macOS
+## Verify the connection
 
-```sh
-agy mcp add desktop-control "$HOME/.local/bin/desktop-control-mcp"
-```
+Restart the client and call `desktop_backend_status`. Compare discovered tools with
+the [platform table](README.md#tools). The examples hide foreground controls.
+Remove `--background-only` to enable supported foreground tools. On macOS this
+allows real keyboard input to the focused control. Check focus before each action.
 
-## Claude Desktop / Claude Code
-
-Claude Code CLI (full server):
-
-```sh
-claude mcp add desktop-control -- \
-  /path/to/native-computer-use-mcp/.venv/bin/python \
-  /path/to/native-computer-use-mcp/Sources/full_server.py
-```
-
-`claude_desktop_config.json`:
-
-```json
-{
-  "mcpServers": {
-    "desktop-control": {
-      "command": "/path/to/native-computer-use-mcp/.venv/bin/python",
-      "args": ["/path/to/native-computer-use-mcp/Sources/full_server.py"]
-    }
-  }
-}
-```
-
-## OpenAI Codex CLI
-
-`~/.codex/config.toml` (local stdio):
-
-```toml
-[mcp_servers.desktop-control]
-command = "/path/to/native-computer-use-mcp/.venv/bin/python"
-args = ["/path/to/native-computer-use-mcp/Sources/full_server.py"]
-```
-
-For any local stdio client, start with `desktop_status` and leave automatic approval disabled.
+For the older Python and Swift implementation see [legacy setup](legacy/README.md).
