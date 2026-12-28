@@ -1,0 +1,28 @@
+name: Wayland integration
+on:
+  push:
+    branches: [test/wayland-session-v021]
+permissions:
+  contents: read
+jobs:
+  session:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Prepare GNOME test session
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.2.1 -p '*linux-gnu' -p SHA256SUMS-rust.txt
+          sha256sum --ignore-missing -c SHA256SUMS-rust.txt
+          chmod +x *linux-gnu
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gnome-shell xdg-desktop-portal-gnome xdg-desktop-portal pipewire wireplumber gstreamer1.0-pipewire gstreamer1.0-plugins-base gir1.2-gstreamer-1.0 python3-gi python3-pil gir1.2-atspi-2.0 gir1.2-gtk-3.0 at-spi2-core xvfb xauth xdotool imagemagick libgl1-mesa-dri dbus-daemon > /tmp/install.log
+      - name: Test the release binary
+        run: |
+          export XDG_RUNTIME_DIR=$(mktemp -d)
+          export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=GNOME LIBGL_ALWAYS_SOFTWARE=1
+          xvfb-run -s '-screen 0 1280x900x24' dbus-run-session -- bash Scripts/wayland_session.sh
