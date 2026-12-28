@@ -21,3 +21,10 @@ assert [e[-1] for e in events] == [1, 1, 0, 0]
 assert events[0][-2] == events[-1][-2]
 portal.type_text("日")
 assert events[-1][-2] == 0x1000000 + ord("日")
+
+events.clear()
+portal.type_text("Aa")
+assert [(event[-2], event[-1]) for event in events] == [
+    (0xffe1, 1), (ord("a"), 1), (ord("a"), 0), (0xffe1, 0),
+    (ord("a"), 1), (ord("a"), 0),
+]
