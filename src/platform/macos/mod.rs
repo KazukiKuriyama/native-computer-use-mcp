@@ -84,6 +84,7 @@ unsafe extern "C" {
     fn CGImageGetDataProvider(image: CGImageRef) -> CGDataProviderRef;
     fn CGDataProviderCopyData(provider: CGDataProviderRef) -> CFDataRef;
     fn CGImageRelease(image: CGImageRef);
+    fn CGEventSourceSecondsSinceLastEventType(state: i32, event: u32) -> f64;
     fn CGEventCreate(source: CGEventSourceRef) -> CGEventRef;
     fn CGEventGetLocation(event: CGEventRef) -> CGPoint;
     fn CGEventCreateMouseEvent(source: CGEventSourceRef, mouse_type: u32, mouse_cursor_position: CGPoint, mouse_button: u32) -> CGEventRef;
@@ -695,4 +696,13 @@ pub fn create_accessibility() -> Result<Box<dyn AccessibilityBackend>, String> {
 
 pub fn create_indicator(_enabled: bool) -> Box<dyn IndicatorBackend> {
     Box::new(NoopIndicator)
+}
+
+// Hardware state excludes our own synthesized events.
+pub fn ensure_idle() -> Result<(), String> {
+    let elapsed = unsafe { CGEventSourceSecondsSinceLastEventType(1, u32::MAX) };
+    if !elapsed.is_finite() || elapsed < 1.5 {
+        return Err("Foreground input refused until the desktop is idle for 1.5 seconds.".into());
+    }
+    Ok(())
 }

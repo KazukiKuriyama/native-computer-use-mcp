@@ -29,6 +29,7 @@ native-computer-use-mcp = "full_server:main"
 [tool.setuptools]
 py-modules = [
     "accessibility",
+    "accessibility_core",
     "accessibility_linux",
     "accessibility_mac",
     "accessibility_windows",

@@ -2,6 +2,7 @@
 import json
 import subprocess
 import sys
+from pathlib import Path
 
 
 def check(binary, quiet):
@@ -41,7 +42,7 @@ def check(binary, quiet):
             expected.add("window_type")
         if not quiet:
             expected.update(["desktop_focus", "desktop_mouse", "desktop_key"])
-            if sys.platform != "linux":
+            if sys.platform != "linux" or Path("/usr/bin/xdotool").is_file():
                 expected.add("desktop_type")
     if health["accessibility"]["available"]:
         expected.update(["accessibility_status", "accessibility_windows", "accessibility_apps"])

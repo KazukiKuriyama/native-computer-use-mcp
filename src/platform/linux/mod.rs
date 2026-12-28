@@ -403,8 +403,26 @@ impl DesktopBackend for LinuxDesktop {
         }
     }
 
-    fn type_text(&mut self, _text: &str) -> Result<(), String> {
-        Err("Use window_type or accessibility_set_value; XTEST Unicode typing is pending.".to_string())
+    fn type_text(&mut self, text: &str) -> Result<(), String> {
+        use std::io::Write;
+        use std::process::Stdio;
+        let target = self.active_window().filter(|id| *id != 0).ok_or("No active X11 window")?;
+        let chars: Vec<char> = text.chars().collect();
+        for chunk in chars.chunks(16) {
+            if self.active_window() != Some(target) {
+                return Err("Focus changed. Stopped typing.".into());
+            }
+            let mut proc = Command::new("/usr/bin/xdotool")
+                .args(["type", "--delay", "10", "--file", "-"])
+                .stdin(Stdio::piped()).stdout(Stdio::null())
+                .spawn().map_err(|e| e.to_string())?;
+            let sent = proc.stdin.take().unwrap().write_all(chunk.iter().collect::<String>().as_bytes());
+            let status = proc.wait().map_err(|e| e.to_string())?;
+            if sent.is_err() || !status.success() {
+                return Err("X11 typing failed. Check for partial input.".into());
+            }
+        }
+        Ok(())
     }
 
     fn key(&mut self, key: &str) -> Result<(), String> {
@@ -601,4 +619,15 @@ pub fn create_accessibility() -> Result<Box<dyn AccessibilityBackend>, String> {
 
 pub fn create_indicator(_enabled: bool) -> Box<dyn IndicatorBackend> {
     Box::new(NoopIndicator)
+}
+
+pub fn ensure_idle() -> Result<(), String> {
+    use x11rb::protocol::screensaver::ConnectionExt as _;
+    let (conn, index) = RustConnection::connect(None).map_err(|e| e.to_string())?;
+    let idle = conn.screensaver_query_info(conn.setup().roots[index].root)
+        .map_err(|e| e.to_string())?.reply().map_err(|e| e.to_string())?.ms_since_user_input;
+    if idle < 1500 {
+        return Err("Foreground input refused until X11 is idle for 1.5 seconds.".into());
+    }
+    Ok(())
 }

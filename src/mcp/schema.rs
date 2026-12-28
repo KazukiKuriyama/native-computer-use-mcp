@@ -1,12 +1,25 @@
 use serde_json::{Map, Value, json};
 
 // Process-directed macOS events cannot select one window within an app.
-pub fn supported(name: &str) -> bool {
+#[derive(Clone, Copy, Default)]
+pub struct Extensions {
+    pub accessibility: bool,
+    pub portal: bool,
+    pub xdotool: bool,
+}
+
+pub fn supported(name: &str, ext: Extensions) -> bool {
+    if ext.portal && (name.starts_with("window_") || name == "desktop_focus") {
+        return false;
+    }
+    if ext.accessibility && name.starts_with("accessibility_") {
+        return true;
+    }
     match name {
         "accessibility_activate" | "accessibility_tree" | "accessibility_invoke"
         | "accessibility_set_value" | "window_type" => cfg!(windows),
         "window_mouse" | "window_key" => cfg!(any(windows, target_os = "linux")),
-        "desktop_type" => cfg!(any(windows, target_os = "macos")),
+        "desktop_type" => ext.portal || ext.xdotool || cfg!(any(windows, target_os = "macos")),
         _ => true,
     }
 }
@@ -235,12 +248,13 @@ pub fn list_tools(
     include_accessibility: bool,
     include_recording: bool,
     background_only: bool,
+    ext: Extensions,
 ) -> Vec<Value> {
     all_tools()
         .into_iter()
         .filter(|t| {
             let name = t["name"].as_str().unwrap_or_default();
-            if !supported(name) || (background_only && FOREGROUND_TOOLS.contains(&name)) {
+            if !supported(name, ext) || (background_only && FOREGROUND_TOOLS.contains(&name)) {
                 return false;
             }
             match category(name) {
@@ -347,8 +361,8 @@ mod tests {
 
     #[test]
     fn background_only_hides_foreground_tools() {
-        let all = list_tools(true, true, false, false);
-        let quiet = list_tools(true, true, false, true);
+        let all = list_tools(true, true, false, false, Extensions::default());
+        let quiet = list_tools(true, true, false, true, Extensions::default());
         let expected = match std::env::consts::OS {
             "windows" => 20,
             "macos" => 13,
@@ -356,7 +370,7 @@ mod tests {
             _ => return,
         };
         assert_eq!(all.len(), expected);
-        assert_eq!(quiet.len(), all.len() - FOREGROUND_TOOLS.iter().filter(|n| supported(n)).count());
+        assert_eq!(quiet.len(), all.len() - FOREGROUND_TOOLS.iter().filter(|n| supported(n, Extensions::default())).count());
         for t in &quiet {
             assert!(!FOREGROUND_TOOLS.contains(&t["name"].as_str().unwrap()));
         }

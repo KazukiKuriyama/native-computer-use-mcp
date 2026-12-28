@@ -52,6 +52,17 @@ jobs:
           BIN="target/${{ matrix.target }}/release/${{ matrix.bin }}"
           "$BIN" --version
           python Scripts/check_stdio.py "$BIN"
+      - name: Verify Windows foreground input
+        if: runner.os == 'Windows'
+        timeout-minutes: 2
+        run: python Scripts/check_gui.py target/${{ matrix.target }}/release/${{ matrix.bin }} input
+      - name: Verify X11 input, AT-SPI actions and Wayland consent gate
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xdotool openbox python3-tk python3-gi gir1.2-atspi-2.0 at-spi2-core gir1.2-gtk-3.0 gir1.2-gstreamer-1.0 python3-pil dbus-daemon
+          xvfb-run -a dbus-run-session -- sh -c 'openbox & sleep 1; /usr/bin/python3 Scripts/check_gui.py target/${{ matrix.target }}/release/${{ matrix.bin }} input atspi portal'
       - name: Stage artifact
         shell: bash
         run: |
