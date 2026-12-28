@@ -1,7 +1,16 @@
 name: Wayland integration
 on:
   push:
-    branches: [test/wayland-session-v021]
+    branches: [main, test/wayland-session-v021]
+    paths: &wayland_paths
+      - '.github/workflows/wayland-test.yml'
+      - 'Scripts/wayland_*'
+      - 'legacy/Sources/**'
+      - 'legacy/Tests/portal.py'
+      - 'src/**'
+      - 'Cargo.*'
+  pull_request:
+    paths: *wayland_paths
 permissions:
   contents: read
 jobs:
@@ -17,7 +26,7 @@ jobs:
           cargo build --release --locked
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends gnome-shell xdg-desktop-portal-gnome xdg-desktop-portal pipewire wireplumber gstreamer1.0-pipewire gstreamer1.0-plugins-base gir1.2-gstreamer-1.0 python3-gi python3-pil gir1.2-atspi-2.0 gir1.2-gtk-3.0 at-spi2-core xvfb xauth xdotool imagemagick libgl1-mesa-dri dbus-daemon > /tmp/install.log
-      - name: Test the release binary
+      - name: Test the rebuilt binary
         run: |
           export XDG_RUNTIME_DIR=$(mktemp -d)
           export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=GNOME LIBGL_ALWAYS_SOFTWARE=1
