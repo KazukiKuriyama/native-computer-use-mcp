@@ -37,21 +37,16 @@ time.sleep(4)
 root=Atspi.get_desktop(0)
 app=next(root.get_child_at_index(i) for i in range(root.get_child_count()) if root.get_child_at_index(i).get_name()=='xdg-desktop-portal-gnome')
 items=list(nodes(app))
-sp.run(['import','-window','root','/tmp/dialog.png'])
-for o in items:
-    if o.get_name() or actions(o) or o.get_role_name() not in ['panel','filler']:
-        print(o.get_role_name(),o.get_name()[:42],actions(o),[s for s in ('CHECKED','SELECTED','SENSITIVE') if state(o,s)])
 assert any(o.get_name()=='Remote Desktop' for o in items)
-for o in items:
-    if o.get_role_name() in ('switch','check box','toggle button') and not state(o,'CHECKED') and 'click' in actions(o):
-        press(o)
-        break
-for o in items:
-    if o.get_role_name() in ('list item','table cell') and 'Allow' not in o.get_name() and 'click' in actions(o):
-        press(o)
-        break
-share=next(o for o in items if o.get_name()=='Share' and actions(o))
+toggle=next(o for o in items if o.get_role_name()=='check box' and o.get_name()=='Allow Remote Interaction')
+if not state(toggle,'CHECKED'):
+    press(toggle)
+assert state(toggle,'CHECKED')
+share=next(o for o in items if o.get_role_name()=='push button' and o.get_name()=='Share')
+assert state(share,'SENSITIVE')
 press(share)
+time.sleep(2)
+sp.run(['import','-window','root','/tmp/dialog.png'])
 read()
 import base64,io
 from PIL import Image
