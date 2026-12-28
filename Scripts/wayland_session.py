@@ -59,14 +59,23 @@ def action(tool,**args):
     time.sleep(2)
     send(tool,**args)
     read()
-action('desktop_mouse',action='click',x=w//2,y=h//4)
-action('desktop_type',text='Wayland42')
-action('desktop_key',key='backspace')
-action('desktop_mouse',action='click',x=w//2,y=h*3//4)
-assert select.select([fixture.stdout],[],[],5)[0]
-result=fixture.stdout.readline().strip()
-print(result)
-assert result=='Clicked:Wayland4'
+def check(value, expected):
+    send('desktop_screen')
+    read()
+    action('desktop_mouse',action='click',x=w//2,y=h//4)
+    action('desktop_key',key='ctrl+a')
+    action('desktop_type',text=value)
+    action('desktop_key',key='backspace')
+    action('desktop_mouse',action='click',x=w//2,y=h*3//4)
+    assert select.select([fixture.stdout],[],[],5)[0]
+    result=fixture.stdout.readline().strip()
+    print('Input',value,'expected',expected,'actual',result)
+    return result=='Clicked:'+expected
+
+lower=check('wayland42','wayland4')
+mixed=check('WayLand42','WayLand4')
 p.stdin.close()
 p.wait(timeout=5)
 fixture.terminate()
+assert lower, 'lowercase input failed'
+assert mixed, 'uppercase input failed'
