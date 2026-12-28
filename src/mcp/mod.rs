@@ -65,7 +65,10 @@ impl Server {
             None => None,
         };
 
-        let indicator = platform::create_indicator(config.indicator_enabled);
+        let indicator_enabled = config.indicator_enabled;
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        let indicator_enabled = indicator_enabled && platform::indicator_available();
+        let indicator = platform::create_indicator(indicator_enabled);
 
         Self {
             helper: None,
@@ -75,7 +78,7 @@ impl Server {
             accessibility,
             accessibility_error,
             indicator,
-            indicator_enabled: config.indicator_enabled,
+            indicator_enabled,
             background_only: config.background_only,
             recorder,
             recording_reason,
@@ -87,7 +90,7 @@ impl Server {
         self.helper = platform::helper::Helper::start()?;
         self.ext.accessibility = self.helper.is_some();
         self.ext.portal = self.helper.as_ref().is_some_and(|h| h.portal);
-        self.ext.xdotool = cfg!(target_os="linux") && std::path::Path::new("/usr/bin/xdotool").is_file();
+        self.ext.xdotool = cfg!(target_os = "linux") && std::path::Path::new("/usr/bin/xdotool").is_file();
         if self.ext.portal {
             self.desktop = None;
             self.desktop_error = None;
@@ -215,7 +218,7 @@ impl Server {
             return tool_error("This tool is unavailable on this platform.");
         }
 
-        #[cfg(any(target_os="macos",target_os="linux"))]
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
         if name != "desktop_mouse" && schema::FOREGROUND_TOOLS.contains(&name) && !self.ext.portal {
             if let Err(msg) = platform::ensure_idle() {
                 return tool_error(&msg);
@@ -230,9 +233,10 @@ impl Server {
             "desktop_backend_status" => Ok(tool_json(&self.backend_status())),
             n if n.starts_with("desktop_record_") => self.call_recording(n, args),
             n if self.ext.portal && n.starts_with("desktop_") =>
-                self.helper.as_mut().unwrap().call(name,args).map(|content| json!({"content":content,"isError":false})),
+                self.helper.as_mut().unwrap().call(name, args)
+                    .map(|content| json!({"content": content, "isError": false})),
             n if self.ext.accessibility && n.starts_with("accessibility_") =>
-                self.helper.as_mut().unwrap().call(name,args).map(|v| tool_json(&v)),
+                self.helper.as_mut().unwrap().call(name, args).map(|v| tool_json(&v)),
             n if n.starts_with("desktop_") => self.call_desktop(n, args),
             n if n.starts_with("window_") => self.call_window(n, args),
             n if n.starts_with("accessibility_") => self.call_accessibility(n, args),
@@ -301,7 +305,7 @@ impl Server {
                     return Err("Stale screenshot. Call desktop_screen again".to_string());
                 }
                 let (action, start) = parse_mouse(args, &frame)?;
-                #[cfg(any(target_os="macos",target_os="linux"))]
+                #[cfg(any(target_os = "macos", target_os = "linux"))]
                 platform::ensure_idle()?;
                 backend.mouse(action, start)?;
                 Ok(front_text(backend))

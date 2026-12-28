@@ -11,6 +11,20 @@ def load(name, source):
 
 
 def dispatch(name, args):
+    if "portal" in sources and name in {
+        "desktop_mouse", "desktop_type", "desktop_key", "accessibility_activate", "accessibility_launch"
+    }:
+        # A portal grant alone does not mean the user has stopped working.
+        from gi.repository import Gio, GLib
+        try:
+            idle, = desktop.backend.bus.call_sync(
+                "org.gnome.Mutter.IdleMonitor", "/org/gnome/Mutter/IdleMonitor/Core",
+                "org.gnome.Mutter.IdleMonitor", "GetIdletime", None, GLib.VariantType.new("(t)"),
+                Gio.DBusCallFlags.NONE, 1500, None).unpack()
+        except GLib.Error as exc:
+            raise RuntimeError("Cannot verify Wayland idle time. Foreground action refused.") from exc
+        if idle < 1500:
+            raise RuntimeError("Wait for 1.5 seconds of idle time before foreground input.")
     if name.startswith("accessibility_"):
         return access.call(name, args)
     return desktop.call(name, args)

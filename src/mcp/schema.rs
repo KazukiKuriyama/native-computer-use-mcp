@@ -100,13 +100,13 @@ fn all_tools() -> Vec<Value> {
         ),
         tool(
             "desktop_mouse",
-            "Move the user's REAL pointer and click (move, click, double_click, right_click, drag with endX/endY, scroll with lines, positive up). Interrupts the user. Only Windows checks for human activity. Requires a recent desktop_screen.",
+            "Move the user's REAL pointer and click (move, click, double_click, right_click, drag with endX/endY, scroll with lines, positive up). Interrupts the user. Requires an idle desktop. Requires a recent desktop_screen.",
             mouse_properties(false),
             &["action", "x", "y"],
         ),
         tool(
             "desktop_type",
-            "Type Unicode on the REAL keyboard into the focused field. Verify focus first. Only Windows checks for human activity. Avoid secrets.",
+            "Type Unicode on the REAL keyboard into the focused field. Verify focus first. Requires an idle desktop. Avoid secrets.",
             json!({ "text": { "type": "string" } }),
             &["text"],
         ),
@@ -357,6 +357,17 @@ mod tests {
         assert!(validate_arguments("accessibility_set_value", &json!({ "snapshot": "s", "element": 0, "value": 3.5 })).is_ok());
         assert!(validate_arguments("accessibility_set_value", &json!({ "snapshot": "s", "element": -1, "value": "a" })).is_err());
         assert!(validate_arguments("nope", &json!({})).unwrap_err().contains("Unknown tool"));
+    }
+
+    #[test]
+    fn portal_filters_x11_and_background_mode_blocks_input() {
+        let ext = Extensions { portal: true, accessibility: true, xdotool: false };
+        let tools = list_tools(true, true, false, false, ext);
+        assert!(tools.iter().any(|t| t["name"] == "accessibility_tree"));
+        assert!(tools.iter().any(|t| t["name"] == "desktop_type"));
+        assert!(!tools.iter().any(|t| t["name"].as_str().unwrap().starts_with("window_") || t["name"] == "desktop_focus"));
+        let quiet = list_tools(true, true, false, true, ext);
+        assert!(!quiet.iter().any(|t| FOREGROUND_TOOLS.contains(&t["name"].as_str().unwrap())));
     }
 
     #[test]

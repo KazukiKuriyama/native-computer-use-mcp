@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 use crate::core::state::random_id;
 use crate::core::{
-    AccessibilityBackend, AppInfo, DesktopBackend, DisplayInfo, IndicatorBackend, MouseAction,
+    AccessibilityBackend, AppInfo, DesktopBackend, DisplayInfo, MouseAction,
     RgbImage, TreeNode, WindowInfo,
 };
 
@@ -132,12 +132,6 @@ const K_CF_STRING_ENCODING_UTF8: u32 = 0x0800_0100;
 const K_CF_NUMBER_SINT32_TYPE: i32 = 3;
 const K_CF_NUMBER_SINT64_TYPE: i32 = 4;
 
-struct NoopIndicator;
-
-impl IndicatorBackend for NoopIndicator {
-    fn show(&mut self, _label: &str) {}
-    fn idle(&mut self) {}
-}
 
 struct MacWindowRef {
     window_id: u32,
@@ -694,9 +688,6 @@ pub fn create_accessibility() -> Result<Box<dyn AccessibilityBackend>, String> {
     MacAccessibility::new().map(|a| Box::new(a) as Box<dyn AccessibilityBackend>)
 }
 
-pub fn create_indicator(_enabled: bool) -> Box<dyn IndicatorBackend> {
-    Box::new(NoopIndicator)
-}
 
 // Hardware state excludes our own synthesized events.
 pub fn ensure_idle() -> Result<(), String> {

@@ -1,5 +1,6 @@
 """Exercise the packaged server without sending desktop input."""
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -48,7 +49,7 @@ def check(binary, quiet):
         expected.update(["accessibility_status", "accessibility_windows", "accessibility_apps"])
         if not quiet:
             expected.add("accessibility_launch")
-        if sys.platform == "win32":
+        if sys.platform == "win32" or os.getenv("NCU_PLATFORM_PYTHON"):
             expected.update(["accessibility_tree", "accessibility_invoke", "accessibility_set_value"])
             if not quiet:
                 expected.add("accessibility_activate")

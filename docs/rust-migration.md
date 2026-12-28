@@ -1,24 +1,17 @@
-# Rust Single-Binary Migration Status
+# Platform implementation
 
-Goal: replace the multi-process Python + Swift stack with a single zero-runtime Rust binary
-(`native-computer-use-mcp`) on Windows, macOS, and Linux, prioritizing **background window control**
-so humans can keep using the computer uninterrupted.
+See the [tool matrix and setup](../README.md#tools) for current support.
 
-## Status
+The Rust server handles stdio, discovery, argument checks, foreground policy,
+recording and per-session state. Windows uses Win32 and UI Automation. macOS
+uses CoreGraphics. Linux uses x11rb with XTEST and the Screen Saver extension.
+X11 text entry uses xdotool via stdin.
 
-| Phase | Scope | Status |
-| --- | --- | --- |
-| Phase 1 | `Cargo.toml`, MCP stdio JSON-RPC 2.0 server, platform-filtered tool schemas, 60s TTL guards, FFmpeg recording manager | Done (verified) |
-| Phase 2 | Windows native backend: Win32 `SendInput`/GDI/`EnumWindows`, background `window_*` (`PrintWindow` + `PostMessage`), human-first idle guard + cursor restore, `--background-only` mode, COM `IUIAutomation` + `shell:AppsFolder` app discovery, UTF-16 click-through capture-excluded indicator | Done (612 KB `.exe`, 14/14 unit tests, live stdio verified) |
-| Phase 3 | macOS native backend (direct CoreGraphics / CoreFoundation / ApplicationServices FFI, zero extra crates: display & background window capture, foreground `CGEvent` input only, AX status, `.app` search/launch) | Done (verifying in `macos-15` CI) |
-| Phase 4 | Linux native backend (pure-Rust `x11rb` X11: display & background window capture, EWMH windows/focus, XTEST/`SendEvent` input, `.desktop` app search/launch) | Done (verifying in `ubuntu-24.04` CI) |
-| Phase 5 | Release cutover: publish prebuilt single binaries + `SHA256SUMS-rust.txt` + zero-runtime `install-binary.{sh,ps1}` from `.github/workflows/rust.yml` | Done (ready for next tag) |
+With `NCU_PLATFORM_PYTHON`, a private Python child handles AX or AT-SPI and,
+in Wayland sessions, the XDG portal. Its source is embedded at compile time
+from shared modules under `legacy/Sources`. Keep those files in source checkouts.
+The child owns native element handles, enforces snapshot expiry and rejects
+protected controls. The Rust process still filters discovery and direct calls.
+No Python installation is needed for the base tool set.
 
-## Dependency Footprint (Windows Release)
-
-- Direct crates: `base64`, `image` (JPEG only), `serde`, `serde_json`, `windows` (Win32/COM feature-gated)
-- No Python, no Node, no HTTP framework, no OpenSSL, no PowerShell subprocesses
-- Background priority enforced via:
-  1. `initialize.instructions` directing agents to prefer `window_*` and `accessibility_*`
-  2. Human-first idle guard (`GetLastInputInfo`) refusing foreground input while the user is active
-  3. Optional `--background-only` flag hiding and refusing all foreground-stealing tools
+The [legacy server](../legacy/README.md) and installers are distributed separately.

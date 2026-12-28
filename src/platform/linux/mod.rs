@@ -18,16 +18,10 @@ use x11rb::rust_connection::RustConnection;
 
 use crate::core::state::random_id;
 use crate::core::{
-    AccessibilityBackend, AppInfo, DesktopBackend, DisplayInfo, IndicatorBackend, MouseAction,
+    AccessibilityBackend, AppInfo, DesktopBackend, DisplayInfo, MouseAction,
     RgbImage, TreeNode, WindowInfo,
 };
 
-struct NoopIndicator;
-
-impl IndicatorBackend for NoopIndicator {
-    fn show(&mut self, _label: &str) {}
-    fn idle(&mut self) {}
-}
 
 pub struct LinuxDesktop {
     conn: RustConnection,
@@ -617,9 +611,6 @@ pub fn create_accessibility() -> Result<Box<dyn AccessibilityBackend>, String> {
     LinuxAccessibility::new().map(|a| Box::new(a) as Box<dyn AccessibilityBackend>)
 }
 
-pub fn create_indicator(_enabled: bool) -> Box<dyn IndicatorBackend> {
-    Box::new(NoopIndicator)
-}
 
 pub fn ensure_idle() -> Result<(), String> {
     use x11rb::protocol::screensaver::ConnectionExt as _;
