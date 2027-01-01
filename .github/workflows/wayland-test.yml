@@ -32,7 +32,7 @@ jobs:
           export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=GNOME LIBGL_ALWAYS_SOFTWARE=1
           dbus-run-session -- /usr/bin/python3 legacy/Tests/portal.py
           xvfb-run -s '-screen 0 1280x900x24' dbus-run-session -- bash Scripts/wayland_session.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: disposable-dialog
